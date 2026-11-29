@@ -499,6 +499,98 @@ async def cb_fin_settle_go(callback: CallbackQuery):
                                      reply_markup=_settle_menu_keyboard())
     from services.gsheets import request_finance_sync
     request_finance_sync()
+    await _ask_withdrawals(callback.message)
+
+
+# ── После расчёта: выводили ли с PayAnyWay / lava.top ─────────────────────────
+# Расчёт сам по себе не значит, что деньги сняли с баланса, поэтому не пишем
+# вывод молча, а спрашиваем — иначе баланс в боте расходится с кабинетом.
+
+def _rub(x: float) -> str:
+    return f"{x:,.2f}".replace(",", " ")
+
+
+async def withdrawal_question() -> tuple[str, InlineKeyboardMarkup] | None:
+    paw = await db.paw_balance("payanyway") if config.PAYANYWAY_ENABLED else 0.0
+    lava = await db.paw_balance("lava") if config.LAVA_ENABLED else 0.0
+    if paw < 1 and lava < 1:
+        return None
+    lines = ["💸 <b>Выводили деньги с баланса с прошлого расчёта?</b>",
+             "Запишу вывод, чтобы баланс в боте сходился с кабинетом."]
+    rows = []
+    if paw >= 1:
+        card = paw - db.paw_fee_from_gross(paw)
+        lines.append(f"PayAnyWay по боту: <b>{_rub(paw)} ₽</b> — если вывести всё, "
+                     f"на карту придёт {_rub(card)} ₽.")
+        rows.append([InlineKeyboardButton(text="✅ Вывел всё с PayAnyWay",
+                                          callback_data=f"fin_wd:all:{round(paw * 100)}")])
+        rows.append([InlineKeyboardButton(text="✍️ Вывел часть — введу сумму",
+                                          callback_data="pay:pawout:payanyway")])
+    if lava >= 1:
+        lines.append(f"lava.top по боту: ≈{_rub(lava)} ₽ (${_rub(await db.lava_usd_balance())}).")
+        rows.append([InlineKeyboardButton(text="✍️ Вывел с lava.top — введу сумму",
+                                          callback_data="pay:pawout:lava")])
+    rows.append([InlineKeyboardButton(text="Не выводил", callback_data="fin_wd:none")])
+    return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+async def _ask_withdrawals(message: Message):
+    try:
+        q = await withdrawal_question()
+    except Exception:
+        logger.exception("settle: вопрос о выводе не собрался")
+        return
+    if q:
+        await message.answer(q[0], parse_mode="HTML", reply_markup=q[1])
+
+
+@router.callback_query(F.data.startswith("fin_wd:"))
+async def cb_withdrawal(callback: CallbackQuery):
+    if not await _admin_only(callback):
+        return
+    parts = callback.data.split(":")
+    if parts[1] == "none":
+        await callback.answer("Ок")
+        await callback.message.edit_text("💸 Вывода не было — ничего не записал.")
+        return
+    if parts[1] == "undo":
+        ok = await db.delete_paw_withdrawal(int(parts[2]))
+        if ok:
+            from services.finance_sheet import request_finance_sync as sync_finance
+            sync_finance()
+        await callback.answer("Отменил" if ok else "Уже отменено")
+        bal = await db.paw_balance("payanyway")
+        await callback.message.edit_text(
+            f"↩️ Вывод не записан. На балансе PayAnyWay по боту {_rub(bal)} ₽.\n"
+            "Если выводили — /payments → «💸 Вывод с PayAnyWay».")
+        return
+    gross = int(parts[2]) / 100
+    # Кнопку могли нажать дважды или после другой записи — сверяем с балансом сейчас
+    bal = await db.paw_balance("payanyway")
+    if bal + 0.005 < gross:
+        await callback.answer(f"На балансе по боту уже {_rub(bal)} ₽ — этот вывод, похоже, "
+                              "записан. Если нет — /payments → «💸 Вывод с PayAnyWay».",
+                              show_alert=True)
+        return
+    u = callback.from_user
+    fee = db.paw_fee_from_gross(gross)
+    wid = await db.add_paw_withdrawal(gross - fee, "весь баланс, при взаиморасчёте", u.id,
+                                      f"@{u.username}" if u.username else "", gross=gross)
+    from services.finance_sheet import request_finance_sync as sync_finance
+    sync_finance()
+    left = await db.paw_balance("payanyway")
+    logger.info(f"settle: вывод всего с PayAnyWay {gross} ({u.id})")
+    await callback.answer("Записал")
+    text = (f"✅ Записал вывод с PayAnyWay: списано {_rub(gross)} ₽, на карту {_rub(gross - fee)} ₽ "
+            f"(комиссия {_rub(fee)} ₽). На балансе по боту осталось {_rub(left)} ₽.")
+    rows = [[InlineKeyboardButton(text="↩️ Отменить — вывода не было",
+                                  callback_data=f"fin_wd:undo:{wid}")]]
+    rest = await withdrawal_question()   # остался lava.top — его кнопки не теряем
+    if rest:
+        text += "\n\n" + rest[0]
+        rows = [r for r in rest[1].inline_keyboard if r[0].callback_data != "fin_wd:none"] + rows
+    await callback.message.edit_text(text, parse_mode="HTML",
+                                     reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 @router.callback_query(F.data == "misha_tax")

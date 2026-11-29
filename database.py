@@ -4424,11 +4424,26 @@ def paw_withdrawal_fee(received: float) -> tuple[float, float]:
     return gross, round(gross - received, 2)
 
 
+def paw_fee_from_gross(gross: float) -> float:
+    """Комиссия PayAnyWay, если с баланса списано gross (4,5%, не меньше 40 ₽)."""
+    import config
+    from decimal import Decimal, ROUND_HALF_UP
+    fee = (Decimal(str(round(gross, 2))) * Decimal(str(config.PAYANYWAY_FEE_PERCENT / 100))
+           ).quantize(Decimal("0.01"), ROUND_HALF_UP)
+    return float(max(fee, Decimal(str(config.PAYANYWAY_FEE_MIN))))
+
+
 async def add_paw_withdrawal(amount: float, comment: str = "", user_id: int = 0,
-                             user_name: str = "", provider: str = "payanyway") -> int:
+                             user_name: str = "", provider: str = "payanyway",
+                             gross: float | None = None) -> int:
     """amount — сколько пришло на карту; с баланса PayAnyWay списывается больше
-    на его комиссию (paw_withdrawal_fee)."""
-    gross, fee = paw_withdrawal_fee(amount) if provider == "payanyway" else (float(amount), 0.0)
+    на его комиссию (paw_withdrawal_fee). gross — если известно, сколько списано
+    с баланса («Вывел всё»): тогда amount не нужен, комиссию считаем от gross."""
+    if gross is not None:
+        fee = paw_fee_from_gross(gross) if provider == "payanyway" else 0.0
+        gross = round(float(gross), 2)
+    else:
+        gross, fee = paw_withdrawal_fee(amount) if provider == "payanyway" else (float(amount), 0.0)
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute(
             "INSERT INTO paw_withdrawals (amount, comment, user_id, user_name, provider, fee) "
@@ -4436,6 +4451,13 @@ async def add_paw_withdrawal(amount: float, comment: str = "", user_id: int = 0,
             (gross, (comment or "").strip() or None, user_id, user_name, provider, fee))
         await db.commit()
         return cur.lastrowid
+
+
+async def delete_paw_withdrawal(withdrawal_id: int) -> bool:
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute("DELETE FROM paw_withdrawals WHERE id = ?", (withdrawal_id,))
+        await db.commit()
+        return cur.rowcount > 0
 
 
 async def get_paw_withdrawals() -> list[dict]:
