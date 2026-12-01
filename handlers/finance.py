@@ -2,6 +2,7 @@
 import asyncio
 import logging
 from datetime import datetime, timedelta, timezone
+from html import escape
 
 from aiogram import Router, F
 from aiogram.filters import Command
@@ -470,36 +471,85 @@ async def cb_fin_settle(callback: CallbackQuery):
     """Сначала показываем, что будет записано, — фиксирует «fin_settle_go»."""
     if not await _admin_only(callback):
         return
-    await callback.answer()
     from services import settle
     st = await settle.state()
+    if settle.nothing_to_fix(st):
+        await callback.answer(_NOTHING_TO_FIX, show_alert=True)
+        return
+    await callback.answer()
+    last = await db.get_last_settlement()
     await callback.message.answer(
         settle.text(st) + "\n\n<b>Зафиксировать?</b> Запишу перевод между вами (если он есть) "
         "и выплаты обоим их долей из их же денег.",
         parse_mode="HTML",
         reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="✅ Да, перевели", callback_data="fin_settle_go")],
+            # id прошлого расчёта: если его уже кто-то зафиксировал, эта кнопка устарела
+            [InlineKeyboardButton(text="✅ Да, перевели",
+                                  callback_data=f"fin_settle_go:{last['id'] if last else 0}")],
             [InlineKeyboardButton(text="Не сейчас", callback_data="fin_settle_menu")],
         ]))
 
 
-@router.callback_query(F.data == "fin_settle_go")
+_NOTHING_TO_FIX = ("Фиксировать нечего: переводить друг другу ничего не нужно и забирать "
+                   "пока нечего. Расчёт, похоже, уже зафиксирован.")
+# Двое могут нажать «Да, перевели» почти одновременно — проверку и запись
+# делаем под замком, чтобы не записать расчёт дважды
+_settle_lock = asyncio.Lock()
+# Вопрос «выводили ли» после последнего расчёта — у каждого админа свой
+# (chat_id, message_id): ответ одного показываем у обоих
+_wd_msgs: list[tuple[int, int]] = []
+
+
+def _who(u) -> str:
+    return f"@{u.username}" if u.username else (u.first_name or f"id:{u.id}")
+
+
+async def _to_other_admins(bot, me: int, text: str, markup=None) -> list[tuple[int, int]]:
+    sent = []
+    for admin_id in config.ADMIN_IDS:
+        if admin_id == me:
+            continue
+        try:
+            m = await bot.send_message(admin_id, text, parse_mode="HTML", reply_markup=markup)
+            sent.append((admin_id, m.message_id))
+        except Exception as e:
+            logger.warning(f"settle: не отправил админу {admin_id}: {e}")
+    return sent
+
+
+@router.callback_query(F.data.in_({"fin_settle_go"}) | F.data.startswith("fin_settle_go:"))
 async def cb_fin_settle_go(callback: CallbackQuery):
-    """Взаиморасчёт как в Splitwise — services/settle.py."""
+    """Взаиморасчёт как в Splitwise — services/settle.py. Итог и вопрос о
+    выводе получают оба админа, а не только нажавший."""
     if not await _admin_only(callback):
         return
-    await callback.answer("Фиксирую…")
     from services import settle
     u = callback.from_user
-    name = f"@{u.username}" if u.username else (u.first_name or f"id:{u.id}")
-    res = await settle.settle(u.id, name)
+    name = _who(u)
+    expected = callback.data.partition(":")[2]
+    async with _settle_lock:
+        last = await db.get_last_settlement()
+        if expected and expected != str(last["id"] if last else 0):
+            when = (datetime.strptime(last["settled_at"][:19], "%Y-%m-%d %H:%M:%S")
+                    + timedelta(hours=3)).strftime("%d.%m в %H:%M") if last else ""
+            await callback.answer(f"Расчёт уже зафиксирован {when} — второй раз не записываю.",
+                                  show_alert=True)
+            await callback.message.edit_reply_markup(reply_markup=_settle_menu_keyboard())
+            return
+        st = await settle.state()
+        if settle.nothing_to_fix(st):
+            await callback.answer(_NOTHING_TO_FIX, show_alert=True)
+            return
+        await callback.answer("Фиксирую…")
+        res = await settle.settle(u.id, name, st=st)
     logger.info(f"settle: расчёт зафиксирован ({u.id}): перевод {res['state']['transfer']}, "
                 f"выплаты {res['paid']}, перенос {res['carry']}")
-    await callback.message.edit_text(settle.settled_text(res), parse_mode="HTML",
-                                     reply_markup=_settle_menu_keyboard())
+    text = settle.settled_text(res, by=name)
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=_settle_menu_keyboard())
+    await _to_other_admins(callback.bot, u.id, text, _settle_menu_keyboard())
     from services.gsheets import request_finance_sync
     request_finance_sync()
-    await _ask_withdrawals(callback.message)
+    await _ask_withdrawals(callback.message, callback.bot, u.id)
 
 
 # ── После расчёта: выводили ли с PayAnyWay / lava.top ─────────────────────────
@@ -534,14 +584,36 @@ async def withdrawal_question() -> tuple[str, InlineKeyboardMarkup] | None:
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
-async def _ask_withdrawals(message: Message):
+async def _ask_withdrawals(message: Message, bot=None, me: int = 0):
+    """Вопрос «выводили ли» — нажавшему и (если передан bot) остальным админам."""
     try:
         q = await withdrawal_question()
     except Exception:
         logger.exception("settle: вопрос о выводе не собрался")
         return
-    if q:
-        await message.answer(q[0], parse_mode="HTML", reply_markup=q[1])
+    if not q:
+        return
+    m = await message.answer(q[0], parse_mode="HTML", reply_markup=q[1])
+    _wd_msgs[:] = [(m.chat.id, m.message_id)]
+    if bot:
+        _wd_msgs.extend(await _to_other_admins(bot, me, q[0], q[1]))
+
+
+async def _wd_show(callback: CallbackQuery, text: str, markup=None):
+    """Ответ на вопрос о выводе — у нажавшего и у второго админа, если это
+    тот же вопрос после расчёта."""
+    await callback.message.edit_text(text, parse_mode="HTML", reply_markup=markup)
+    here = (callback.message.chat.id, callback.message.message_id)
+    if here not in _wd_msgs:
+        return
+    for chat_id, msg_id in _wd_msgs:
+        if (chat_id, msg_id) == here:
+            continue
+        try:
+            await callback.bot.edit_message_text(text, chat_id=chat_id, message_id=msg_id,
+                                                 parse_mode="HTML", reply_markup=markup)
+        except Exception as e:   # «message is not modified» и т.п.
+            logger.info(f"settle: вопрос о выводе у {chat_id} не обновил: {e}")
 
 
 @router.callback_query(F.data.startswith("fin_wd:"))
@@ -549,9 +621,10 @@ async def cb_withdrawal(callback: CallbackQuery):
     if not await _admin_only(callback):
         return
     parts = callback.data.split(":")
+    name = _who(callback.from_user)
     if parts[1] == "none":
         await callback.answer("Ок")
-        await callback.message.edit_text("💸 Вывода не было — ничего не записал.")
+        await _wd_show(callback, f"💸 {escape(name)}: вывода не было — ничего не записал.")
         return
     if parts[1] == "undo":
         ok = await db.delete_paw_withdrawal(int(parts[2]))
@@ -560,8 +633,8 @@ async def cb_withdrawal(callback: CallbackQuery):
             sync_finance()
         await callback.answer("Отменил" if ok else "Уже отменено")
         bal = await db.paw_balance("payanyway")
-        await callback.message.edit_text(
-            f"↩️ Вывод не записан. На балансе PayAnyWay по боту {_rub(bal)} ₽.\n"
+        await _wd_show(callback,
+            f"↩️ {escape(name)} отменил запись вывода. На балансе PayAnyWay по боту {_rub(bal)} ₽.\n"
             "Если выводили — /payments → «💸 Вывод с PayAnyWay».")
         return
     gross = int(parts[2]) / 100
@@ -581,16 +654,16 @@ async def cb_withdrawal(callback: CallbackQuery):
     left = await db.paw_balance("payanyway")
     logger.info(f"settle: вывод всего с PayAnyWay {gross} ({u.id})")
     await callback.answer("Записал")
-    text = (f"✅ Записал вывод с PayAnyWay: списано {_rub(gross)} ₽, на карту {_rub(gross - fee)} ₽ "
-            f"(комиссия {_rub(fee)} ₽). На балансе по боту осталось {_rub(left)} ₽.")
+    text = (f"✅ {escape(name)}: записал вывод с PayAnyWay — списано {_rub(gross)} ₽, "
+            f"на карту {_rub(gross - fee)} ₽ (комиссия {_rub(fee)} ₽). "
+            f"На балансе по боту осталось {_rub(left)} ₽.")
     rows = [[InlineKeyboardButton(text="↩️ Отменить — вывода не было",
                                   callback_data=f"fin_wd:undo:{wid}")]]
     rest = await withdrawal_question()   # остался lava.top — его кнопки не теряем
     if rest:
         text += "\n\n" + rest[0]
         rows = [r for r in rest[1].inline_keyboard if r[0].callback_data != "fin_wd:none"] + rows
-    await callback.message.edit_text(text, parse_mode="HTML",
-                                     reply_markup=InlineKeyboardMarkup(inline_keyboard=rows))
+    await _wd_show(callback, text, InlineKeyboardMarkup(inline_keyboard=rows))
 
 
 @router.callback_query(F.data == "misha_tax")

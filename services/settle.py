@@ -23,6 +23,7 @@ source = чьими деньгами). Резервы остаются у тех
 позиции они считаются, а платить из них нельзя.
 """
 from datetime import datetime, timedelta, timezone
+from html import escape
 
 import config
 import database as db
@@ -248,11 +249,18 @@ def my_text(st: dict, me: str) -> str:
     return "\n".join(lines)
 
 
-async def settle(user_id: int, user_name: str) -> dict:
+def nothing_to_fix(st: dict) -> bool:
+    """Ни перевода, ни выплат — фиксировать нечего (например, «Перевели»
+    нажали второй раз сразу после расчёта)."""
+    _, paid, _ = plan(st)
+    return not st["transfer"] and all(v < 0.01 for v in paid.values())
+
+
+async def settle(user_id: int, user_name: str, st: dict | None = None) -> dict:
     """«Перевели»: записывает перевод между нами, выплаты обоим их долей из их
     же денег (не больше, чем у них есть сверх резервов) и сам расчёт —
     недоплаченное переносится долгом в следующий."""
-    st = await state()
+    st = st or await state()
     now = datetime.now(timezone.utc)
     paid_at = (now - timedelta(seconds=1)).strftime("%Y-%m-%d %H:%M:%S")
     comment = f"Взаиморасчёт {now.astimezone(MSK).strftime('%d.%m.%Y')}"
@@ -274,9 +282,12 @@ async def settle(user_id: int, user_name: str) -> dict:
     return {"state": st, "paid": paid, "carry": carry}
 
 
-def settled_text(res: dict) -> str:
+def settled_text(res: dict, by: str = "") -> str:
     st = res["state"]
-    lines = [f"✅ <b>Расчёт зафиксирован</b>", "", f"➡️ {verdict(st)}"]
+    head = "✅ <b>Расчёт зафиксирован</b>"
+    if by:
+        head += f" — {escape(by)}, {datetime.now(MSK).strftime('%d.%m.%Y %H:%M')}"
+    lines = [head, "", f"➡️ {verdict(st)}"]
     for who in ("danya", "misha"):
         line = f"👤 {NAMES[who]} забирает {_rub(res['paid'][who])} из своих"
         if res["carry"][who] >= 0.01:

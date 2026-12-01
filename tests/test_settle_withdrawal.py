@@ -93,15 +93,65 @@ class SettleWithdrawalTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(await db.get_paw_withdrawals(), [])
         self.assertIn("ничего не записал", cb.message.edit_text.await_args.args[0])
 
-    async def test_settle_go_asks_after_fixing(self):
-        cb = _cb("fin_settle_go")
-        with mock.patch("services.settle.settle", mock.AsyncMock(return_value={
-                "state": {"transfer": None}, "paid": {}, "carry": {}})), \
-             mock.patch("services.settle.settled_text", lambda res: "ok"), \
-             mock.patch("services.gsheets.request_finance_sync", lambda *a, **k: None):
+    def _settle_patches(self, nothing=False):
+        async def fake_settle(uid, name, st=None):
+            await db.add_settlement(gross=1, fee=0, net=1, count=1, carry_owner=0, carry_partner=0)
+            return {"state": {"transfer": None}, "paid": {}, "carry": {}}
+        return [mock.patch("services.settle.state", mock.AsyncMock(return_value={})),
+                mock.patch("services.settle.nothing_to_fix", lambda st: nothing),
+                mock.patch("services.settle.settle", fake_settle),
+                mock.patch("services.settle.settled_text", lambda res, by="": f"ok {by}"),
+                mock.patch("services.gsheets.request_finance_sync", lambda *a, **k: None),
+                mock.patch.object(config, "ADMIN_IDS", [111, 222])]
+
+    async def _go(self, data, uid=111, nothing=False):
+        cb = _cb(data, uid)
+        cb.bot.send_message = mock.AsyncMock()
+        cb.bot.edit_message_text = mock.AsyncMock()
+        cb.message.edit_reply_markup = mock.AsyncMock()
+        ps = self._settle_patches(nothing)
+        for p in ps:
+            p.start()
+        try:
             await finance.cb_fin_settle_go(cb)
-        text = cb.message.answer.await_args.args[0]
-        self.assertIn("Выводили деньги", text)
+        finally:
+            for p in reversed(ps):
+                p.stop()
+        return cb
+
+    async def test_settle_go_tells_both_admins_and_asks_both(self):
+        cb = await self._go("fin_settle_go:0")
+        self.assertEqual(cb.message.edit_text.await_args.args[0], "ok @misha")
+        self.assertIn("Выводили деньги", cb.message.answer.await_args.args[0])
+        sent = [(c.args[0], c.args[1]) for c in cb.bot.send_message.await_args_list]
+        self.assertEqual(sent[0], (222, "ok @misha"))          # итог — второму админу
+        self.assertEqual(sent[1][0], 222)
+        self.assertIn("Выводили деньги", sent[1][1])            # и вопрос о выводе
+        self.assertEqual(len(sent), 2)
+
+        # «Не выводил» у одного — тот же ответ у второго
+        wd = _cb("fin_wd:none")
+        wd.message.chat.id, wd.message.message_id = finance._wd_msgs[0]
+        wd.bot.edit_message_text = mock.AsyncMock()
+        await finance.cb_withdrawal(wd)
+        other = wd.bot.edit_message_text.await_args
+        self.assertEqual(other.kwargs["chat_id"], 222)
+        self.assertEqual(other.args[0], wd.message.edit_text.await_args.args[0])
+
+    async def test_second_press_does_not_settle_again(self):
+        await self._go("fin_settle_go:0")
+        n = len(await db.get_settlements())
+        late = await self._go("fin_settle_go:0", uid=222)      # кнопка с того же экрана
+        self.assertEqual(len(await db.get_settlements()), n)
+        self.assertIn("уже зафиксирован", late.answer.await_args.args[0])
+        late.message.edit_text.assert_not_awaited()
+        late.bot.send_message.assert_not_awaited()
+
+    async def test_nothing_to_fix_is_not_recorded(self):
+        cb = await self._go("fin_settle_go", nothing=True)     # старая кнопка без id
+        self.assertEqual(await db.get_settlements(), [])
+        self.assertIn("нечего", cb.answer.await_args.args[0])
+        cb.bot.send_message.assert_not_awaited()
 
 
 if __name__ == "__main__":
