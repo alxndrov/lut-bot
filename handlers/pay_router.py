@@ -21,11 +21,12 @@
 import asyncio
 import logging
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 
 from aiohttp import web
 from aiogram import Bot, F, Router
+from aiogram.fsm.context import FSMContext
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
 import config
@@ -676,6 +677,89 @@ FAILED_TEXT = (
 )
 
 
+REMIND_PHYSICAL_TEXT = (
+    "Привет! Это MALIMABI 👋\n\n"
+    "Вижу, что заказ «{name}» на {amount} ₽ так и не оплачен. Всё сохранилось: "
+    "пункт выдачи, получатель и сумма. Заново заполнять ничего не нужно.\n\n"
+    "Если оплата не прошла или страница не открылась, это бывает: попробуйте кнопкой "
+    "ниже, картой, через СБП, SberPay или T-Pay.\n\n"
+    "Что-то пошло не так или передумали? Напишите пару слов, мы прочитаем и поможем 🙂"
+)
+REMIND_DIGITAL_TEXT = (
+    "Привет! Это MALIMABI 👋\n\n"
+    "Вижу, что оплата «{name}» на {amount} ₽ так и не дошла. Доступ откроется "
+    "сразу после оплаты, прямо здесь в боте.\n\n"
+    "Если оплата не прошла или страница не открылась, это бывает: попробуйте кнопкой "
+    "ниже, картой или через СБП.\n\n"
+    "Что-то пошло не так или передумали? Напишите пару слов, мы прочитаем и поможем 🙂"
+)
+REMIND_HOURS_MSK = range(10, 22)   # ночью не пишем: напоминание уйдёт в 10:00
+
+
+def reminder_keyboard(order_num: str, amount: int, name: str) -> InlineKeyboardMarkup:
+    # Физтовар — сразу ЮKassa: на ней оплачивают и те, у кого не вышло в
+    # Prodamus (решение Дани 02.12.2026). Цифра — как в /payments.
+    via = "yk" if order_num.startswith("p_") and config.YOOKASSA_ENABLED else ""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=f"💳 Оплатить · {amount} ₽",
+                              url=paylinks.link(order_num, amount, name, via=via))],
+        [InlineKeyboardButton(text="🌍 У меня зарубежная карта",
+                              callback_data=f"payforeign:{order_num}")],
+        [InlineKeyboardButton(text="💬 Не получается / есть вопрос",
+                              callback_data=f"payq:{order_num}")],
+    ])
+
+
+@router.callback_query(F.data.startswith("payq:"))
+async def cb_pay_question(callback: CallbackQuery, state: FSMContext):
+    """«Не получается / есть вопрос» из напоминания об оплате — текст уходит
+    админам как вопрос в поддержку (с незавершённым заказом, если он есть)."""
+    from handlers.support import SupportState
+    order_num = callback.data.split(":", 1)[1]
+    await callback.answer()
+    await state.set_state(SupportState.waiting_text)
+    data = {"course_outreach": False}
+    if order_num.startswith("p_"):
+        data["pending_pid"] = int(order_num.split("_", 2)[2])
+    await state.update_data(**data)
+    await callback.message.answer(
+        "Напишите одним сообщением, что не получилось или что смущает, — передам "
+        "команде, ответят прямо здесь.\n\nЧтобы отменить — /cancel.")
+
+
+async def _send_reminders(bot: Bot, now: datetime | None = None):
+    """Через час после последнего перехода к оплате — одно напоминание, если
+    человек так и не оплатил (даже если открывал запасную ссылку)."""
+    now = now or datetime.now(timezone.utc)
+    if (now + timedelta(hours=3)).hour not in REMIND_HOURS_MSK:
+        return
+    for click in await db.due_pay_reminders(config.PAY_REMIND_DELAY_MIN):
+        if not await _backup_allowed(click):
+            continue
+        if not await db.claim_pay_reminder(click["order_num"]):
+            continue
+        fresh = await db.get_pay_click(click["order_num"])
+        if not fresh or fresh["paid_at"]:
+            continue
+        text = (REMIND_PHYSICAL_TEXT if click["order_num"].startswith("p_")
+                else REMIND_DIGITAL_TEXT).format(name=click["name"], amount=click["amount"])
+        try:
+            await bot.send_message(click["user_id"], text, reply_markup=reminder_keyboard(
+                click["order_num"], click["amount"], click["name"]))
+        except Exception as e:
+            logger.warning(f"pay: напоминание {click['order_num']} не отправил: {e}")
+            continue
+        logger.info(f"pay: напоминание об оплате {click['order_num']}")
+        user = await db.get_user(click["user_id"]) or {}
+        who = f"@{user['username']}" if user.get("username") else (
+            user.get("first_name") or f"id:{click['user_id']}")
+        try:
+            await _notify(bot, f"📨 <b>Напомнил об оплате</b> {escape(who)} — "
+                               f"{escape(click['name'])}, {click['amount']} ₽")
+        except Exception as e:
+            logger.warning(f"pay: админам про напоминание {click['order_num']} не ушло: {e}")
+
+
 async def _backup_allowed(click: dict) -> bool:
     """Заказ ещё ждёт оплаты и его оформлял сам клиент (ссылку заказа для
     друга админ пересылает другу — спрашивать админа незачем). Заказ, который
@@ -744,6 +828,7 @@ async def pay_worker(bot: Bot):
                     await check_lava_payment(bot, row)
             if config.YOOKASSA_ENABLED or config.PAYANYWAY_ENABLED:
                 await _send_backups(bot)
+            await _send_reminders(bot)
         except Exception as e:
             logger.exception(f"pay_worker: {e}")
         await asyncio.sleep(POLL_SECONDS)

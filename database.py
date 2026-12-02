@@ -800,6 +800,12 @@ async def init_db(existing_cdek_contract: str | None = None):
             await db.execute("ALTER TABLE pay_clicks ADD COLUMN manual INTEGER DEFAULT 0")
         except Exception:
             pass
+        # reminder_sent_at — когда через час после перехода напомнили об оплате
+        # (handlers/pay_router._send_reminders), один раз на заказ
+        try:
+            await db.execute("ALTER TABLE pay_clicks ADD COLUMN reminder_sent_at TIMESTAMP")
+        except Exception:
+            pass
         # Платежи ЮKassa, созданные ботом: по ним опрашиваем статус и по
         # ним же узнаём магазин (kind) для уведомления
         await db.execute("""
@@ -5615,6 +5621,9 @@ async def record_pay_click(order_num: str, user_id: int, amount: int, name: str,
                    backup_sent_at = CASE WHEN paid_at IS NOT NULL
                        OR clicked_at < datetime('now', '-1 day')
                        THEN NULL ELSE backup_sent_at END,
+                   reminder_sent_at = CASE WHEN paid_at IS NOT NULL
+                       OR clicked_at < datetime('now', '-1 day')
+                       THEN NULL ELSE reminder_sent_at END,
                    paid_payment_id = CASE WHEN paid_at IS NOT NULL THEN NULL
                        ELSE paid_payment_id END,
                    paid_at = NULL,
@@ -5680,6 +5689,40 @@ async def claim_pay_backup(order_num: str) -> bool:
         cur = await db.execute(
             """UPDATE pay_clicks SET backup_sent_at = CURRENT_TIMESTAMP
                WHERE order_num = ? AND backup_sent_at IS NULL""", (order_num,))
+        await db.commit()
+        return cur.rowcount > 0
+
+
+async def due_pay_reminders(delay_min: int) -> list[dict]:
+    """Перешли к оплате delay_min+ минут назад (но не раньше суток), не
+    оплатили, напоминания ещё не было, после этого перехода человек ничего
+    не купил и не начал оплачивать другой заказ. Зарубежная карта (lava)
+    и ссылки из лички (manual) — не наши: их ведёт человек или админ."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute(
+            """SELECT pc.* FROM pay_clicks pc
+               WHERE pc.provider IN ('prodamus', 'payanyway', 'yookassa')
+                 AND substr(pc.order_num, 1, 2) IN ('p_', 'c_', 'd_')
+                 AND pc.paid_at IS NULL AND pc.reminder_sent_at IS NULL
+                 AND COALESCE(pc.manual, 0) = 0
+                 AND pc.clicked_at <= datetime('now', ?)
+                 AND pc.clicked_at >= datetime('now', '-1 day')
+                 AND NOT EXISTS (SELECT 1 FROM purchases pu WHERE pu.user_id = pc.user_id
+                                 AND pu.created_at >= pc.clicked_at)
+                 AND NOT EXISTS (SELECT 1 FROM pay_clicks o WHERE o.user_id = pc.user_id
+                                 AND o.order_num != pc.order_num AND o.clicked_at > pc.clicked_at)""",
+            (f"-{int(delay_min)} minutes",),
+        ) as cur:
+            return [dict(r) for r in await cur.fetchall()]
+
+
+async def claim_pay_reminder(order_num: str) -> bool:
+    """Отмечает, что напоминание об оплате отправлено. False — уже было."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        cur = await db.execute(
+            """UPDATE pay_clicks SET reminder_sent_at = CURRENT_TIMESTAMP
+               WHERE order_num = ? AND reminder_sent_at IS NULL""", (order_num,))
         await db.commit()
         return cur.rowcount > 0
 

@@ -127,6 +127,8 @@ PAY_BASE_URL: str = (os.getenv("PAY_BASE_URL", "")
                      or "/".join(os.getenv("MINIAPP_URL", "").split("/")[:3])).rstrip("/")
 # Через сколько минут после перехода на Prodamus без оплаты предложить ЮKassa
 PAY_BACKUP_DELAY_MIN: int = int(os.getenv("PAY_BACKUP_DELAY_MIN", "3"))
+# Через сколько после последнего перехода к оплате напомнить, если не оплатил
+PAY_REMIND_DELAY_MIN: int = int(os.getenv("PAY_REMIND_DELAY_MIN", "60"))
 
 # Условия с партнёром. Физтовары (микрофоны): Даня получает процент от
 # стоимости товара плюс фиксированную сумму за каждую напечатанную им ручку,
