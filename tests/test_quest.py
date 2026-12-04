@@ -158,5 +158,13 @@ class QuestWebTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((f["demo_open"], f["hook_done"], f["hook_share"], f["bought"]), (2, 1, 1, 1))
 
 
+class AppButtonTest(unittest.TestCase):
+    def test_open_quest_link(self):
+        with mock.patch.object(course_handler.config, "MINIAPP_URL", "https://app.example/app/"):
+            self.assertEqual(course_handler.app_button("x").web_app.url, "https://app.example/app/")
+            self.assertEqual(course_handler.app_button("x", open_="quest").web_app.url,
+                             "https://app.example/app/?open=quest")
+
+
 if __name__ == "__main__":
     unittest.main()

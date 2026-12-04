@@ -363,6 +363,7 @@
   var previewOpen = false;
   try { previewOpen = localStorage.getItem('previewOpen') === '1'; } catch (e) {}
   var busy = false;
+  var opened = false;   // первый показ после запуска (для ?open=quest)
 
   var ICON = {
     arrow: '<svg class="arrow" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>',
@@ -424,7 +425,13 @@
   }
   function load() {
     if (demo) { data = demoData(); render(); return Promise.resolve(); }
-    return Promise.all([api('/api/course/me'), loadQuest()]).then(function (r) { data = r[0]; render(); });
+    return Promise.all([api('/api/course/me'), loadQuest()]).then(function (r) {
+      data = r[0];
+      // Кнопка «Открыть Практику» из рассылки (…/app/?open=quest) — сразу экран Cut с картой уровней
+      if (!opened && quest && /[?&]open=quest(&|$)/.test(location.search)) { view.screen = 'section'; view.section = 'editing'; }
+      opened = true;
+      render();
+    });
   }
   function buy() {
     haptic('medium');

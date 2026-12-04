@@ -52,10 +52,12 @@ def _payment_url(option: dict, user_id: int, price: int) -> str:
     )
 
 
-def app_button(text: str = "📱 Открыть приложение курса") -> InlineKeyboardButton | None:
+def app_button(text: str = "📱 Открыть приложение курса", open_: str = "") -> InlineKeyboardButton | None:
+    """open_ — сразу открыть экран: "quest" — курс Cut с картой уровней «Практики»."""
     if not config.MINIAPP_URL:
         return None
-    return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=config.MINIAPP_URL))
+    url = config.MINIAPP_URL + (("&" if "?" in config.MINIAPP_URL else "?") + f"open={open_}" if open_ else "")
+    return InlineKeyboardButton(text=text, web_app=WebAppInfo(url=url))
 
 
 async def sync_menu_button(bot: Bot):
