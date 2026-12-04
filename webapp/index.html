@@ -253,6 +253,86 @@
   nav.tabs button.on { color: var(--text); font-weight: 600; }
   nav.tabs button[hidden] { display: none; }
 
+  /* ── квест «Собери свой ролик» (вкладка «Практика») ── */
+  .lt { display: flex; gap: 22px; border-bottom: 1px solid var(--line); margin: 22px 0 0; }
+  .lt button { background: none; border: 0; padding: 0 0 12px; font-size: 15px; color: var(--hint); position: relative; }
+  .lt button.on { color: var(--text); font-weight: 600; }
+  .lt button.on::after { content: ''; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--red); }
+  .lt button small { margin-left: 6px; font-size: 12px; color: var(--hint); font-weight: 500; }
+  .qh { font-size: 17px; }
+  .qh .r, h1.display .r { color: var(--red); }
+  .qsub { color: var(--dim); font-size: 13px; margin: 6px 0 0; line-height: 1.45; }
+  .lv { display: grid; grid-template-columns: 28px 1fr auto; gap: 12px; align-items: center; padding: 11px 0;
+        position: relative; width: 100%; background: none; border: 0; text-align: left; }
+  .lv + .lv::before { content: ''; position: absolute; left: 13px; top: -12px; height: 24px; width: 2px; background: var(--border); }
+  .lv.ok + .lv::before { background: var(--red); }
+  .dot { width: 28px; height: 28px; border-radius: 50%; border: 2px solid #333; display: grid; place-items: center; font-size: 12px;
+         font-weight: 700; color: var(--hint); background: var(--card); position: relative; z-index: 1; }
+  .lv.ok .dot { background: var(--red); border-color: var(--red); color: #fff; }
+  .lv.now .dot { border-color: var(--red); color: var(--red); }
+  .lv .t { font-size: 15px; font-weight: 600; display: block; }
+  .lv .s { font-size: 12px; color: var(--hint); margin-top: 2px; display: block; }
+  .lv .cnt { font-size: 12px; color: var(--hint); }
+  .lv.now .cnt { color: var(--text); }
+  .ms-list { background: var(--card); border: 1px solid var(--border); border-radius: 18px; overflow: hidden; margin-top: 16px; }
+  .ms { display: grid; grid-template-columns: 30px 1fr 26px; gap: 12px; align-items: center; padding: 14px 16px; width: 100%;
+        background: none; border: 0; border-bottom: 1px solid var(--line); text-align: left; }
+  .ms:last-child { border-bottom: 0; }
+  .ms .num { font-family: var(--display); font-weight: 900; font-stretch: 150%; font-size: 14px; color: var(--hint); }
+  .ms .t { font-size: 14.5px; font-weight: 600; line-height: 1.3; display: block; }
+  .ms .s { font-size: 12px; color: var(--hint); margin-top: 3px; display: block; }
+  .ms .c { width: 24px; height: 24px; border-radius: 7px; border: 1.5px solid #3a3a3a; display: grid; place-items: center; color: var(--hint); }
+  .ms .c svg { width: 14px; height: 14px; }
+  .ms.ok .c { background: var(--red); border-color: var(--red); color: #fff; }
+  .ms.ok .num { color: var(--red); } .ms.ok .t { color: var(--dim); }
+  .ms.now { background: #181818; } .ms.now .num { color: var(--text); } .ms.now .c { border-color: var(--red); }
+  .ms.lock .c { border-color: transparent; }
+  .qgoal { display: grid; grid-template-columns: 1fr auto; gap: 14px; }
+  .qgoal span { display: block; font-size: 14px; line-height: 1.4; margin-top: 4px; }
+  .qgoal .eyebrow { margin: 0; font-size: 11px; }
+  .qles { display: block; background: none; border: 0; padding: 0; margin-top: 4px; color: var(--red); font-weight: 600;
+          font-size: 14px; white-space: nowrap; text-align: left; }
+  .qstep { display: grid; grid-template-columns: 30px 1fr; gap: 12px; margin-top: 20px; }
+  .qstep .n { font-family: var(--display); font-weight: 900; font-stretch: 150%; font-size: 14px; color: var(--red); padding-top: 2px; }
+  .qstep p { margin: 0; font-size: 15px; line-height: 1.5; color: #d8d8d8; }
+  .qstep p b, .qchk b, .qown b, .qbonus b { color: #fff; font-weight: 600; }
+  .qimg { display: block; width: 100%; border-radius: 12px; border: 1px solid var(--border); margin-top: 10px; background: #111; min-height: 60px; }
+  kbd { display: inline-block; min-width: 24px; padding: 1px 7px; border: 1px solid #3a3a3a; border-bottom-width: 2px; border-radius: 6px;
+        background: #161616; font: 600 12px var(--sans); color: #fff; text-align: center; line-height: 1.5; }
+  .qlayers { margin-top: 10px; display: grid; gap: 6px; }
+  .qlayers div { display: grid; grid-template-columns: 32px 1fr; gap: 10px; align-items: center; background: #0d0d0d;
+                 border: 1px solid var(--border); border-radius: 10px; padding: 9px 12px; font-size: 13px; color: #d8d8d8; }
+  .qlayers div b { font-family: var(--display); font-weight: 900; font-stretch: 150%; font-size: 12px; color: var(--red); }
+  .qlayers div.r { border-color: var(--red); }
+  .qchk ul { list-style: none; margin: 0; padding: 0; }
+  .qchk li { font-size: 14px; line-height: 1.45; color: #d8d8d8; padding: 9px 0; border-top: 1px solid var(--line);
+             display: grid; grid-template-columns: 30px 1fr; gap: 6px; align-items: center; }
+  .qchk li.tick { cursor: pointer; }
+  .qchk li i { font-style: normal; font-weight: 700; width: 20px; height: 20px; border: 1.5px solid #555; border-radius: 6px;
+               display: grid; place-items: center; color: transparent; font-size: 12px; }
+  .qchk li.on i { background: var(--red); border-color: var(--red); color: #fff; }
+  .qchk li.x i { border: 0; color: var(--red); font-size: 14px; }
+  .qchk .h2 { margin-top: 16px; }
+  .qown { margin-top: 16px; padding: 14px 16px; border: 1px solid var(--red); border-radius: 16px; font-size: 14px; line-height: 1.5; color: #d8d8d8; }
+  .qown .eyebrow { color: var(--red); margin-bottom: 6px; }
+  .qbonus { margin-top: 14px; padding: 14px 16px; border: 1px dashed #3a3a3a; border-radius: 16px; font-size: 14px; line-height: 1.5; color: #d8d8d8; }
+  .qmini { display: block; width: 100%; margin-top: 12px; padding: 13px 14px; background: none; border: 1px solid var(--border);
+           border-radius: 14px; color: #d8d8d8; font-size: 14px; text-align: left; }
+  .qmini.c { text-align: center; }
+  .qos { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border: 1px solid var(--border); border-radius: 14px; margin-top: 8px; }
+  .qos button { min-height: 38px; border: 0; border-radius: 10px; background: none; color: var(--dim); font-weight: 600; font-size: 14px; }
+  .qos button.on { background: var(--red); color: #fff; }
+  .qfoot { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(76px + var(--safe-b)); width: calc(100% - 40px);
+           max-width: 440px; z-index: 4; }
+  .qfoot .btn { margin: 0; box-shadow: 0 10px 30px rgba(0,0,0,.6); }
+  .qfoot .btn.wait { background: #2a2a2a; color: var(--dim); }
+  .qfoot .btn.done { background: #1a1a1a; color: var(--text); border: 1px solid var(--border); }
+  .qcard { display: block; width: 62%; margin: 18px auto 0; border: 1px solid var(--border); border-radius: 18px; }
+  .qzoom { position: fixed; inset: 0; background: rgba(0,0,0,.94); display: none; align-items: center; justify-content: center;
+           padding: 16px; z-index: 50; }
+  .qzoom.on { display: flex; }
+  .qzoom img { max-width: 100%; max-height: 100%; border-radius: 10px; }
+  .qreset { display: block; margin: 14px auto 0; background: none; border: 0; color: #555; font-size: 12px; }
   .muted { text-align: center; color: var(--hint); padding: 80px 12px; }
   .toast { position: fixed; left: 50%; bottom: calc(90px + var(--safe-b)); transform: translateX(-50%);
            background: #f2f2f2; color: #0a0a0a; padding: 10px 16px; border-radius: 12px; font-size: 14px;
@@ -270,6 +350,7 @@
   <button type="button" data-tab="faq"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M9.6 9.3a2.5 2.5 0 0 1 4.8.9c0 1.7-2.4 2.2-2.4 3.6"/><circle cx="12" cy="17" r=".6" fill="currentColor"/></svg>FAQ</button>
 </div></nav>
 <div class="toast" id="toast"></div>
+<div class="qzoom" id="qzoom"><img id="qzimg" alt=""></div>
 <script>
 (function () {
   'use strict';
@@ -343,7 +424,7 @@
   }
   function load() {
     if (demo) { data = demoData(); render(); return Promise.resolve(); }
-    return api('/api/course/me').then(function (d) { data = d; render(); });
+    return Promise.all([api('/api/course/me'), loadQuest()]).then(function (r) { data = r[0]; render(); });
   }
   function buy() {
     haptic('medium');
@@ -388,6 +469,12 @@
            '<button class="btn" type="button" data-buy>Купить в боте</button></div>';
     }
 
+    if (quest && data.open) {
+      var qd = qCnt(quest.missions), qt = quest.missions.length;
+      h += '<button class="hint-card" type="button" data-go="section:editing">' + ICON.lut + '<span><b style="color:var(--text);display:block;font-size:14px">' +
+           (quest.full ? 'Практика · ' + qd + ' / ' + qt + ' ' + miss(qt) : 'Практика · ' + qOpenCount() + ' ' + miss(qOpenCount()) + ' бесплатно') + '</b>' +
+           (quest.full ? (qd === qt ? 'Квест пройден 🔥' : 'Собери свой ролик от отбора до рендера') : 'Собери хук на 3 секунды — попробуй, как устроен курс Cut') + '</span></button>';
+    }
     h += '<p class="eyebrow section-title">Продукты</p><div class="rows">';
     data.sections.forEach(function (s, i) {
       var sub = s.lessons.length + ' ' + plural(s.lessons.length, 'урок', 'урока', 'уроков') + ' · ' +
@@ -418,6 +505,7 @@
     var h = '<button class="back" type="button" data-back>' + ICON.back + 'Все уроки</button>';
     h += '<p class="eyebrow">Продукт ' + pad(idx) + ' · ' + s.lessons.length + ' ' + plural(s.lessons.length, 'урок', 'урока', 'уроков') + '</p>';
     h += title2(s.name) + '<p class="lead">' + esc(s.lead) + '</p>';
+    if (slug === 'editing') h += qMapCard();
     h += '<div class="rows lessons" style="margin-top:22px;border-top:1px solid var(--line)">';
     s.lessons.forEach(function (l, i) {
       var meta = l.open ? (l.watched ? '✓ ' : '') + esc(l.duration || '') : (s.owned ? esc(data.open_date) : ICON.lock);
@@ -454,6 +542,16 @@
                                    : 'Видео скоро появится здесь') + '</span></div>';
     }
     h += '<p class="eyebrow">Урок ' + pad(l.n) + ' · ' + esc(s.name) + (l.duration ? ' · ' + esc(l.duration) : '') + '</p>' + title2(l.title);
+    // Практика к уроку — миссии квеста; табы переключаем без перерисовки, чтобы не сбить ролик
+    var qms = qLessonMissions(slug, n), prac = qms.length && view.ltab === 'practice';
+    if (qms.length) {
+      var nx = qNext();
+      h += '<div class="lt"><button type="button" class="' + (prac ? '' : 'on') + '" data-lt="info">Урок</button>' +
+           '<button type="button" class="' + (prac ? 'on' : '') + '" data-lt="practice">Практика<small>' + qCnt(qms) + '/' + qms.length + '</small></button></div>' +
+           '<div id="lt-practice"' + (prac ? '' : ' hidden') + '><div class="ms-list">' + qms.map(function (m) { return qRow(m, nx); }).join('') + '</div>' +
+           '<p class="note">Шаг за шагом собираешь свой ролик — на исходниках из «Материалов» или на своих.</p></div>' +
+           '<div id="lt-info"' + (prac ? ' hidden' : '') + '>';
+    }
     var chapters = l.video ? (l.chapters || []) : [];
     if (chapters.length) {
       h += '<p class="eyebrow section-title">Содержание</p><div class="chapters">';
@@ -480,6 +578,7 @@
       if (files.length > 1) h += '<button class="btn ghost" type="button" data-lesson-files="' + s.slug + ':' + l.n + '">' + ICON.send + 'Прислать все в чат</button>';
       h += '<p class="note">Файлы приходят в чат с ботом.</p>';
     }
+    if (qms.length) h += '</div>';
     h += '<div class="pair"><button type="button" data-tab-go="materials">' + ICON.lut + 'Лут и материалы</button>' +
          '<button type="button" data-back>' + ICON.doc + 'Все уроки</button></div>';
     if (next) {
@@ -591,10 +690,288 @@
     return h;
   }
 
+  // ── квест «Собери свой ролик» (вкладка «Практика») ──
+  // Миссии приходят с сервера (/api/course/quest): у закрытых в демо — только
+  // название и цель. Прогресс — в Telegram CloudStorage (синхронизируется между
+  // устройствами), копия — в localStorage на случай старого Telegram.
+  var quest = null, qDone = {}, qMarks = {}, qOS = /Win/i.test(navigator.userAgent) ? 'win' : 'mac';
+  var qStack = [], qDemoSent = false;
+  var ICON_TICK = '<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="2"><path d="M2 6l3 3 5-6"/></svg>';
+  function cloud() { return tg && tg.CloudStorage && tg.isVersionAtLeast && tg.isVersionAtLeast('6.9') ? tg.CloudStorage : null; }
+  function qParse(vals) {
+    qDone = {}; qMarks = {};
+    String(vals.quest_done || '').split(',').forEach(function (n) { if (n !== '' && !isNaN(+n)) qDone[+n] = true; });
+    String(vals.quest_marks || '').split(';').forEach(function (p) {
+      var kv = p.split(':'); if (kv.length === 2) qMarks[+kv[0]] = kv[1].split('').map(function (c) { return c === '1'; });
+    });
+    if (vals.quest_os === 'mac' || vals.quest_os === 'win') qOS = vals.quest_os;
+  }
+  function qLocal() {
+    var v = {};
+    try { ['quest_done', 'quest_marks', 'quest_os'].forEach(function (k) { v[k] = localStorage.getItem(k) || ''; }); } catch (e) {}
+    return v;
+  }
+  // Сразу — копия с этого устройства (запуск не ждёт облако), облако подтягиваем
+  // следом: прошёл миссии на другом устройстве — обновим экран
+  var qCloudAsked = false, qTouched = false;
+  function qLoadProgress() {
+    qParse(qLocal());
+    var cs = cloud();
+    if (!cs || qCloudAsked) return Promise.resolve();
+    qCloudAsked = true;
+    try {
+      cs.getItems(['quest_done', 'quest_marks', 'quest_os'], function (err, vals) {
+        // В облаке пусто (первый раз или старый Telegram писал только локально) — остаётся локальное
+        if (qTouched || err || !vals || !(vals.quest_done || vals.quest_marks || vals.quest_os)) return;
+        var local = qLocal();
+        if (local.quest_done === (vals.quest_done || '') && local.quest_marks === (vals.quest_marks || '') &&
+            local.quest_os === (vals.quest_os || '')) return;
+        qParse(vals);
+        ['quest_done', 'quest_marks', 'quest_os'].forEach(function (k) { try { localStorage.setItem(k, vals[k] || ''); } catch (e) {} });
+        // экран урока не перерисовываем — сбился бы ролик
+        if (data && quest && view.screen !== 'lesson') { var y = window.scrollY; render(); window.scrollTo(0, y); }
+      });
+    } catch (e) {}
+    return Promise.resolve();
+  }
+  function qPut(key, val) {
+    qTouched = true;   // уже что-то отметил — облачный ответ, пришедший позже, не затирает
+    try { localStorage.setItem(key, val); } catch (e) {}
+    var cs = cloud();
+    if (cs) try { cs.setItem(key, val, function () {}); } catch (e) {}
+  }
+  function qSave() {
+    qPut('quest_done', Object.keys(qDone).filter(function (n) { return qDone[n]; }).join(','));
+    qPut('quest_marks', Object.keys(qMarks).filter(function (n) { return !qDone[n] && qMarks[n].some(Boolean); })
+      .map(function (n) { return n + ':' + qMarks[n].map(function (b) { return b ? 1 : 0; }).join(''); }).join(';'));
+  }
+  function loadQuest() {
+    if (demo) return Promise.resolve();
+    return Promise.all([api('/api/course/quest'), qLoadProgress()])
+      .then(function (r) { quest = r[0]; }, function (e) { if (e && e.status !== 404) __appLog('quest', e.status + ' ' + e.message); });
+  }
+  function qEvent(kind) { if (!demo) api('/api/course/quest/event', { kind: kind }).catch(function () {}); }
+  function qM(n) { for (var i = 0; i < quest.missions.length; i++) if (quest.missions[i].n === n) return quest.missions[i]; return null; }
+  function qOf(lvl) { return quest.missions.filter(function (m) { return m.lvl === lvl; }); }
+  function qCnt(list) { return list.filter(function (m) { return qDone[m.n]; }).length; }
+  function qNext() { for (var i = 0; i < quest.missions.length; i++) { var m = quest.missions[i]; if (!qDone[m.n] && !m.locked) return m; } return null; }
+  // Следующая после n по порядку, а если дальше всё пройдено — первая пропущенная
+  function qNextAfter(n) {
+    var ms = quest.missions;
+    for (var i = 0; i < ms.length; i++) if (ms[i].n > n && !qDone[ms[i].n] && !ms[i].locked) return ms[i];
+    return qNext();
+  }
+  function qOpenCount() { return quest.missions.filter(function (m) { return !m.locked; }).length; }
+  // Тексты написаны под Mac — под Windows меняем значки клавиш
+  function qk(s) { return qOS === 'win' ? String(s).replace(/⌘/g, 'Ctrl').replace(/⌥/g, 'Alt').replace(/⇧/g, 'Shift') : String(s); }
+  function qTitle(m, size) { return '<h1 class="display"' + (size ? ' style="font-size:' + size + 'px"' : '') + '><span>' + m.title + '</span><span class="r">' + m.red + '.</span></h1>'; }
+  function tsec(s) { return Math.floor(s / 60) + ':' + pad(s % 60); }
+  function miss(n) { return plural(n, 'миссия', 'миссии', 'миссий'); }
+  function qLessonMissions(slug, n) {
+    return quest ? quest.missions.filter(function (m) { return m.section === slug && m.lesson_num === n; }) : [];
+  }
+  function qRow(m, nx) {
+    var cls = m.locked ? 'lock' : qDone[m.n] ? 'ok' : nx && nx.n === m.n ? 'now' : '';
+    return '<button class="ms ' + cls + '" type="button" data-qm="' + m.n + '"><span class="num">' + pad(m.n) + '</span>' +
+           '<span><span class="t">' + m.title + ' ' + m.red + '</span><span class="s">~' + esc(m.mins) + ' мин · ' + m.lesson + '</span></span>' +
+           '<span class="c">' + (m.locked ? ICON.lock : qDone[m.n] ? ICON_TICK : '') + '</span></button>';
+  }
+
+  // Карта уровней — над списком уроков Cut
+  function qMapCard() {
+    if (!quest) return '';
+    var total = quest.missions.length, d = qCnt(quest.missions), nx = qNext();
+    var h = '<div class="card"><div style="display:flex;justify-content:space-between;align-items:baseline;gap:10px">' +
+            '<p class="display qh">' + quest.title + '</p><p class="eyebrow" style="margin:0;color:var(--text);white-space:nowrap">' + d + ' / ' + total + '</p></div>';
+    h += '<p class="qsub">' + (quest.full ? 'Свой ролик от отбора до рендера: шаги универсальные, кадры и порядок — твои.<br><b style="color:var(--text)">Исходники:</b> ' + quest.sources
+                                         : 'Попробуй бесплатно: ' + qOpenCount() + ' ' + miss(qOpenCount()) + ' — от отбора до хука на 3 секунды. На наших исходниках с RNDM FEST или на своих.') + '</p>';
+    if (!quest.full && quest.demo_sources) h += '<button class="qmini c" type="button" data-qsrc>⤓ Скачать исходники · 165 МБ</button>';
+    h += '<div class="bar"><i style="width:' + (d / total * 100) + '%"></i></div><div style="margin-top:10px">';
+    quest.levels.forEach(function (l) {
+      var ms = qOf(l.n), dn = qCnt(ms), lockedAll = ms.every(function (m) { return m.locked; });
+      if (!ms.length) return;
+      var cls = dn === ms.length ? 'ok' : nx && nx.lvl === l.n ? 'now' : '';
+      h += '<button class="lv ' + cls + '" type="button" data-qlevel="' + l.n + '"><span class="dot">' + (cls === 'ok' ? '✓' : l.n) + '</span>' +
+           '<span><span class="t">' + l.title + '</span><span class="s">' + l.lesson + (nx && nx.lvl === l.n ? ' · ты здесь' : '') + '</span></span>' +
+           '<span class="cnt">' + (lockedAll ? ICON.lock.replace('<svg', '<svg width="14" height="14"') : dn + ' / ' + ms.length) + '</span></button>';
+    });
+    h += '</div><p class="eyebrow" style="margin:14px 0 0">На чём монтируешь</p><div class="qos">' +
+         [['mac', 'Mac'], ['win', 'Windows']].map(function (o) {
+           return '<button type="button" class="' + (qOS === o[0] ? 'on' : '') + '" data-qos="' + o[0] + '">' + o[1] + '</button>'; }).join('') + '</div>';
+    if (nx) h += '<button class="btn red" type="button" data-qm="' + nx.n + '">' + (d ? 'Продолжить' : 'Начать') + ' · миссия ' + pad(nx.n) + '</button>';
+    else if (!quest.full) h += '<button class="btn red" type="button" data-qfinal>' + (qDone[6] ? '🔥 Твой хук готов' : 'Открыть весь квест') + '</button>';
+    else h += '<button class="btn red" type="button" data-qfinal>Квест пройден 🔥</button>';
+    if (d) h += '<button class="qreset" type="button" data-qreset>сбросить прогресс</button>';
+    return h + '</div>';
+  }
+
+  function screenQLevel(n) {
+    var l = quest.levels.filter(function (x) { return x.n === n; })[0], ms = qOf(n), nx = qNext();
+    var h = '<button class="back" type="button" data-back>' + ICON.back + 'Cut by MALIMABI</button>';
+    h += '<p class="eyebrow">Уровень ' + n + ' · ' + l.lesson + '</p><h1 class="display"><span>' + l.title + '.</span></h1>';
+    h += '<div class="ms-list">' + ms.map(function (m) { return qRow(m, nx); }).join('') + '</div>';
+    if (ms.some(function (m) { return m.locked; })) h += '<button class="btn red" type="button" data-qbuy>Открыть все ' + quest.missions.length + ' ' + miss(quest.missions.length) + '</button>';
+    return h;
+  }
+
+  function screenQMission(n) {
+    var m = qM(n);
+    var h = '<button class="back" type="button" data-back>' + ICON.back + esc(view.backLabel || 'Назад') + '</button>';
+    if (m.locked) {
+      h += '<p class="eyebrow">Миссия ' + pad(m.n) + ' · в курсе Cut</p>' + qTitle(m, 28) +
+           '<p class="lead">' + m.goal + '</p>' +
+           '<button class="btn red" type="button" data-qbuy>Открыть все ' + quest.missions.length + ' ' + miss(quest.missions.length) + '</button>';
+      return h;
+    }
+    var ms = qOf(m.lvl), i = ms.indexOf(m), done = !!qDone[n], mk = qMarks[n] || [];
+    var ready = done || m.ok.every(function (x, j) { return mk[j]; });
+    h += '<div style="display:flex;justify-content:space-between"><p class="eyebrow">Миссия ' + pad(m.n) + ' · ~' + esc(m.mins) + ' мин</p>' +
+         '<p class="eyebrow">' + (i + 1) + ' / ' + ms.length + '</p></div>' + qTitle(m, 26);
+    var les = (m.lesson_t || []).map(function (t) {
+      return '<button class="qles" type="button" data-qles="' + m.section + ':' + m.lesson_num + ':' + t + '">▶ Урок ' + pad(m.lesson_num) + ' · ' + tsec(t) + '</button>';
+    }).join('');
+    h += '<div class="card qgoal"><div><p class="eyebrow">Цель</p><span>' + qk(m.goal) + '</span></div>' +
+         (les ? '<div><p class="eyebrow">В уроке</p>' + les + '</div>' : '') + '</div>';
+    if (qOS === 'win') h += '<p class="note">Клавиши — для Windows. Скрины сняты на Mac, панели Premiere те же.</p>';
+    m.steps.forEach(function (s, k) {
+      h += '<div class="qstep"><span class="n">' + pad(k + 1) + '</span><div><p>' + qk(s.html) + '</p>' +
+           (s.img ? '<img class="qimg" src="' + esc(s.img) + '" alt="" loading="lazy" data-qzoom>' : '') +
+           (m.layers.length && k + 1 === m.layers_at ? '<div class="qlayers">' + m.layers.map(function (x, j) {
+             return '<div class="' + (j ? '' : 'r') + '"><b>' + x[0] + '</b>' + x[1] + '</div>'; }).join('') + '</div>' : '') +
+           '</div></div>';
+    });
+    (m.copy || []).forEach(function (x, j) {
+      h += '<button class="qmini" type="button" data-qcopy="' + n + ':' + j + '">⧉ Скопировать промпт ' + (j + 1) + ': «' + esc(x.slice(0, 42)) + '…»</button>';
+    });
+    if (m.ok.length || m.bad.length || m.result) {
+      h += '<div class="card qchk"><p class="display qh" style="font-size:14px">Проверь себя</p>' +
+           (m.result ? '<img class="qimg" src="' + esc(m.result) + '" alt="" loading="lazy" data-qzoom>' : '') + '<ul style="margin-top:8px">' +
+           m.ok.map(function (x, j) { return '<li class="tick' + (done || mk[j] ? ' on' : '') + '" data-qchk="' + j + '"><i>✓</i><span>' + qk(x) + '</span></li>'; }).join('') + '</ul>' +
+           (m.bad.length ? '<p class="display qh h2" style="font-size:14px">Частые ошибки</p><ul style="margin-top:8px">' +
+             m.bad.map(function (x) { return '<li class="x"><i>✕</i><span>' + qk(x) + '</span></li>'; }).join('') + '</ul>' : '') + '</div>';
+    }
+    if (!quest.full && m.n === 6) h += '<div class="qbonus"><b>Звук:</b> в наборе исходников есть RISER — подложи под нарастание, и CLICK — на склейки.</div>';
+    if (m.own) h += '<div class="qown"><p class="eyebrow">По-своему</p>' + qk(m.own) + '</div>';
+    if (m.bonus) h += '<div class="qbonus"><b>Бонус:</b> ' + qk(m.bonus) + '</div>';
+    if (m.optional && !done) h += '<button class="qmini" type="button" data-qskip="' + n + '">Платный инструмент — пропустить эту миссию →</button>';
+    h += '<div style="height:80px"></div><div class="qfoot"><button class="btn ' + (done ? 'done' : ready ? 'red' : 'wait') + '" type="button" data-qdone="' + n + '">' +
+         (done ? '✓ Готово' : ready ? 'Готово' : 'Отметь «Проверь себя»') + '</button></div>';
+    return h;
+  }
+
+  function screenQFinal() {
+    var h = '<button class="back" type="button" data-back>' + ICON.back + 'Назад</button>';
+    if (!quest.full) {
+      var rest = quest.missions.filter(function (m) { return m.locked; }).length;
+      h += '<div style="text-align:center"><p class="eyebrow">' + (qDone[6] ? 'Бесплатная часть пройдена' : 'Весь квест') + '</p>' +
+           '<h1 class="display" style="font-size:30px">' + (qDone[6] ? '<span>Твой хук</span><span class="r">готов.</span>' : '<span>Собери свой</span><span class="r">ролик.</span>') + '</h1>';
+      if (qDone[6]) {
+        h += '<img class="qcard" src="' + esc(quest.hook_card) + '" alt="Карточка для сторис">' +
+             '<p class="lead">Выложи хук в сторис и отметь <b style="color:#fff">@baryshovv</b> — мне правда интересно посмотреть.</p></div>' +
+             '<button class="qmini c" type="button" data-qshare="hook">⤓ Карточка для сторис</button>';
+      } else h += '</div>';
+      h += '<div class="card qchk"><p class="display qh" style="font-size:14px">Дальше в квесте</p><ul style="margin-top:8px">';
+      quest.levels.forEach(function (l) {
+        var lk = qOf(l.n).filter(function (m) { return m.locked; }).length;
+        if (lk) h += '<li class="x"><i>' + ICON.lock.replace('<svg', '<svg width="14" height="14"') + '</i><span><b>' + l.title + '</b> · ' + lk + ' ' + miss(lk) + ' впереди</span></li>';
+      });
+      h += '</ul></div><button class="btn red" type="button" data-qbuy>Открыть ещё ' + rest + ' ' + miss(rest) + '</button>';
+      return h;
+    }
+    h += '<div style="text-align:center"><p class="eyebrow">Квест пройден</p><h1 class="display" style="font-size:30px"><span>Свой ролик</span><span class="r">собран.</span></h1>' +
+         '<img class="qcard" src="' + esc(quest.final_card) + '" alt="Карточка для сторис"></div>' +
+         '<button class="qmini c" type="button" data-qshare="final">⤓ Карточка для сторис — отметь @baryshovv</button>';
+    if (data.review_tab) h += '<button class="btn red" type="button" data-tab-go="review">Отправить ролик на разбор</button>';
+    return h;
+  }
+
+  // Переходы внутри квеста запоминают, откуда пришли: «Назад» возвращает туда же
+  function qOpen(v, label) {
+    var cur = {}; for (var k in view) cur[k] = view[k];
+    cur.y = window.scrollY;
+    qStack.push(cur);
+    view = { tab: 'lessons', screen: v.screen, section: v.section || null, lesson: v.lesson || null,
+             qn: v.qn, ltab: v.ltab, backLabel: label || '' };
+    if (!quest.full && !qDemoSent) { qDemoSent = true; qEvent('demo_open'); }
+    render(); window.scrollTo(0, 0);
+  }
+  function qLabel() {
+    if (view.screen === 'lesson') return 'Урок ' + pad(view.lesson) + ' · Практика';
+    if (view.screen === 'qlevel') return quest.levels.filter(function (l) { return l.n === view.qn; })[0].title;
+    if (view.screen === 'qmission' && view.backLabel) return view.backLabel;
+    return 'Cut by MALIMABI';
+  }
+  function qShowMission(n) {
+    if (view.screen === 'qmission') { view.qn = n; render(); window.scrollTo(0, 0); }   // следующая — вместо текущей
+    else qOpen({ screen: 'qmission', qn: n }, qLabel());
+  }
+  function qToggleDone(n) {
+    var m = qM(n);
+    if (qDone[n]) { delete qDone[n]; qSave(); render(); return; }
+    var mk = qMarks[n] || [];
+    if (!m.ok.every(function (x, j) { return mk[j]; })) { toast('Сначала отметь пункты «Проверь себя»'); return; }
+    qDone[n] = true; qSave(); haptic('medium');
+    if (!quest.full && n === 6) { qEvent('hook_done'); qShowFinal(); return; }
+    var nx = qNextAfter(n);
+    if (!nx) { if (quest.full) qEvent('quest_done'); qShowFinal(); return; }
+    toast('Миссия ' + pad(n) + ' готова');
+    setTimeout(function () { if (view.screen === 'qmission' && view.qn === n) qShowMission(nx.n); }, 500);
+  }
+  function qShowFinal() {
+    if (view.screen === 'qmission') { view.screen = 'qfinal'; render(); window.scrollTo(0, 0); }
+    else qOpen({ screen: 'qfinal' });
+  }
+  function qCheck(j) {
+    var n = view.qn;
+    if (qDone[n]) return;
+    var mk = qMarks[n] = qMarks[n] || [];
+    mk[j] = !mk[j]; qSave(); haptic();
+    var li = root.querySelector('[data-qchk="' + j + '"]');
+    if (li) li.classList.toggle('on', !!mk[j]);
+    var ready = qM(n).ok.every(function (x, k) { return mk[k]; }), b = root.querySelector('[data-qdone]');
+    if (b) { b.className = 'btn ' + (ready ? 'red' : 'wait'); b.textContent = ready ? 'Готово' : 'Отметь «Проверь себя»'; }
+  }
+  function qCopy(text) {
+    var ok = function () { toast('Промпт скопирован'); };
+    var old = function () {
+      var t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { document.execCommand('copy'); ok(); } catch (e) { toast('Не скопировалось — выдели текст вручную'); }
+      document.body.removeChild(t);
+    };
+    if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(text).then(ok, old); else old();
+  }
+  // Скачать файл: в новом Telegram — его окно загрузки, иначе — во внешнем браузере
+  function qDownload(path, name) {
+    var url = location.origin + path;
+    try { if (tg8() && tg.downloadFile) { tg.downloadFile({ url: url, file_name: name }); return; } } catch (e) {}
+    try { tg && tg.openLink ? tg.openLink(url) : window.open(url, '_blank'); } catch (e) { window.open(url, '_blank'); }
+  }
+  function qShare(kind) {
+    haptic('medium');
+    qEvent(kind === 'hook' ? 'hook_share' : 'final_share');
+    var path = kind === 'hook' ? quest.hook_card : quest.final_card, url = location.origin + path;
+    // Сторис в Telegram — только с телефона (Bot API 7.8)
+    if (mobile() && tg && tg.shareToStory && tg.isVersionAtLeast('7.8')) {
+      try { tg.shareToStory(url, { text: 'Cut by MALIMABI' }); return; } catch (e) {}
+    }
+    qDownload(path, kind === 'hook' ? 'moy-huk.png' : 'moy-rolik.png');
+  }
+  function qOpenLesson(slug, n, t) {
+    var s = section(slug), l = s && s.lessons[n - 1];
+    if (!l || !l.open) { toast(s && s.owned ? 'Урок откроется ' + data.open_date : 'Урок откроется после покупки'); return; }
+    qOpen({ screen: 'lesson', section: slug, lesson: n, ltab: 'info' });
+    seekTo(t);
+  }
+
   // ── рендер и навигация ──
   function render() {
     var h;
+    if (view.screen && view.screen.charAt(0) === 'q' && !quest) view.screen = null;
     if (view.screen === 'section') h = screenSection(view.section);
+    else if (view.screen === 'qlevel') h = screenQLevel(view.qn);
+    else if (view.screen === 'qmission') h = screenQMission(view.qn);
+    else if (view.screen === 'qfinal') h = screenQFinal();
     else if (view.screen === 'lesson') h = screenLesson(view.section, view.lesson);
     else if (view.tab === 'materials') h = screenMaterials();
     else if (view.tab === 'review' && data.review_tab) h = screenReview();
@@ -614,7 +991,7 @@
   function go(target) {
     var p = target.split(':');
     view.screen = p[0]; view.section = p[1]; view.lesson = p[2] ? +p[2] : null;
-    view.tab = 'lessons';
+    view.tab = 'lessons'; view.ltab = null; qStack = [];
     render(); window.scrollTo(0, 0);
   }
   // ── плеер урока: ID зрителя, свой полный экран, отметка просмотра ──
@@ -767,27 +1144,76 @@
   }
 
   function back() {
+    var z = document.getElementById('qzoom');
+    if (z.classList.contains('on')) { z.classList.remove('on'); return; }
     if (fsOn) { fsExit(); return; }
+    if (qStack.length) {
+      view = qStack.pop();
+      render(); window.scrollTo(0, view.y || 0);
+      return;
+    }
     if (view.screen === 'lesson') { view.screen = 'section'; view.lesson = null; }
     else { view.screen = null; view.section = null; }
     render(); window.scrollTo(0, 0);
   }
   function setTab(tab) {
-    view.tab = tab; view.screen = null; view.section = null; view.lesson = null;
+    view.tab = tab; view.screen = null; view.section = null; view.lesson = null; qStack = [];
     render(); window.scrollTo(0, 0);
   }
 
   function run(promise, okText) {
     busy = true;
-    return promise.then(function (d) { if (d) { data = d; render(); } if (okText) toast(okText); })
+    return promise.then(function (d) { return d ? loadQuest().then(function () { return d; }) : d; })
+      .then(function (d) { if (d) { data = d; render(); } if (okText) toast(okText); })
       .catch(function (e) { toast(e.message || 'Не получилось'); })
       .then(function () { busy = false; });
   }
 
   document.addEventListener('click', function (ev) {
+    // квест: картинка на весь экран, галочки «Проверь себя»
+    var zimg = ev.target.closest('[data-qzoom]');
+    if (zimg) { document.getElementById('qzimg').src = zimg.src; document.getElementById('qzoom').classList.add('on'); return; }
+    if (ev.target.closest('#qzoom')) { document.getElementById('qzoom').classList.remove('on'); return; }
+    var chk = ev.target.closest('[data-qchk]');
+    if (chk) { qCheck(+chk.getAttribute('data-qchk')); return; }
     var el = ev.target.closest('button, a');
     if (!el || busy) return;
-    if (el.hasAttribute('data-tab')) { haptic(); setTab(el.getAttribute('data-tab')); }
+    if (el.hasAttribute('data-lt')) {
+      var lt = el.getAttribute('data-lt'), pr = document.getElementById('lt-practice'), inf = document.getElementById('lt-info');
+      view.ltab = lt; haptic();
+      if (pr) pr.hidden = lt !== 'practice';
+      if (inf) inf.hidden = lt === 'practice';
+      [].forEach.call(el.parentNode.children, function (b) { b.classList.toggle('on', b === el); });
+    }
+    else if (el.hasAttribute('data-qlevel')) { haptic(); qOpen({ screen: 'qlevel', qn: +el.getAttribute('data-qlevel') }); }
+    else if (el.hasAttribute('data-qm')) { haptic(); qShowMission(+el.getAttribute('data-qm')); }
+    else if (el.hasAttribute('data-qdone')) { qToggleDone(+el.getAttribute('data-qdone')); }
+    else if (el.hasAttribute('data-qskip')) {
+      var sn = +el.getAttribute('data-qskip'); qDone[sn] = true; qSave(); haptic();
+      var snx = qNextAfter(sn); snx ? qShowMission(snx.n) : qShowFinal();
+    }
+    else if (el.hasAttribute('data-qles')) {
+      haptic(); var ql = el.getAttribute('data-qles').split(':'); qOpenLesson(ql[0], +ql[1], +ql[2]);
+    }
+    else if (el.hasAttribute('data-qcopy')) {
+      var qc = el.getAttribute('data-qcopy').split(':'); qCopy(qM(+qc[0]).copy[+qc[1]]);
+    }
+    else if (el.hasAttribute('data-qos')) {
+      qOS = el.getAttribute('data-qos'); qPut('quest_os', qOS); haptic();
+      var y = window.scrollY; render(); window.scrollTo(0, y);
+    }
+    else if (el.hasAttribute('data-qsrc')) {   // Яндекс Диск — во внешнем браузере
+      haptic(); try { tg.openLink(quest.demo_sources); } catch (e) { window.open(quest.demo_sources, '_blank'); }
+    }
+    else if (el.hasAttribute('data-qshare')) { qShare(el.getAttribute('data-qshare')); }
+    else if (el.hasAttribute('data-qfinal')) { haptic(); qShowFinal(); }
+    else if (el.hasAttribute('data-qbuy')) { qEvent('buy_click'); buy(); }
+    else if (el.hasAttribute('data-qreset')) {
+      var reset = function (ok) { if (!ok) return; qDone = {}; qMarks = {}; qSave(); render(); };
+      try { tg && tg.showConfirm ? tg.showConfirm('Сбросить прогресс квеста?', reset) : reset(confirm('Сбросить прогресс квеста?')); }
+      catch (e) { reset(confirm('Сбросить прогресс квеста?')); }
+    }
+    else if (el.hasAttribute('data-tab')) { haptic(); setTab(el.getAttribute('data-tab')); }
     else if (el.hasAttribute('data-tab-go')) { haptic(); setTab(el.getAttribute('data-tab-go')); }
     else if (el.hasAttribute('data-go')) { haptic(); go(el.getAttribute('data-go')); }
     else if (el.hasAttribute('data-back')) { back(); }

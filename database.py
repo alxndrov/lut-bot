@@ -677,6 +677,19 @@ async def init_db(existing_cdek_contract: str | None = None):
                 source   TEXT
             )
         """)
+        # Квест «Собери свой ролик» (вкладка «Практика»): воронка демки —
+        # открыл демку → собрал хук → поделился (handlers/quest.py). Прогресс
+        # самих миссий — в Telegram CloudStorage у ученика, здесь его нет.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS quest_events (
+                user_id  INTEGER NOT NULL,
+                kind     TEXT NOT NULL,
+                first_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                last_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                times    INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (user_id, kind)
+            )
+        """)
         # Заказы по курсу — то, что мы должны клиенту исполнить: разбор ролика
         # (kind=review) и созвон VIP (kind=call). Номер для людей — «К-{id}».
         # status: review — open → done; call — open → scheduled → done | missed;
@@ -5443,6 +5456,31 @@ async def get_course_calls() -> list[dict]:
             return [dict(r) for r in await cur.fetchall()]
 
 
+async def record_quest_event(user_id: int, kind: str):
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """INSERT INTO quest_events (user_id, kind) VALUES (?, ?)
+               ON CONFLICT(user_id, kind) DO UPDATE SET last_at = CURRENT_TIMESTAMP,
+                   times = times + 1""",
+            (user_id, kind),
+        )
+        await db.commit()
+
+
+async def quest_funnel() -> dict[str, int]:
+    """Сколько людей дошли до каждого шага демки; bought — из них потом купили монтаж."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("SELECT kind, COUNT(*) FROM quest_events GROUP BY kind") as cur:
+            out = {k: n for k, n in await cur.fetchall()}
+        async with db.execute(
+            """SELECT COUNT(*) FROM quest_events e WHERE e.kind = 'demo_open'
+                 AND EXISTS (SELECT 1 FROM course_access a WHERE a.user_id = e.user_id
+                             AND a.section = 'editing' AND a.revoked_at IS NULL
+                             AND a.granted_at >= e.first_at)""") as cur:
+            out["bought"] = (await cur.fetchone())[0]
+    return out
+
+
 async def record_course_view(user_id: int, source: str):
     """source: bot — экран курса в боте, app — мини-приложение."""
     async with aiosqlite.connect(DB_PATH) as db:
@@ -6052,7 +6090,7 @@ async def orders_in_progress(user_id: int) -> list[int]:
 FORGET_DELETE = ("support_messages", "reviews", "funnel_queue", "review_push_queue",
                  "course_nudges", "course_views", "course_review_requests", "course_orders", "course_survey",
                  "waitlist_entries", "bonus_reviews", "channel_access", "pending_deliveries",
-                 "product_views")
+                 "product_views", "quest_events")
 
 
 async def forget_user(user_id: int) -> None:

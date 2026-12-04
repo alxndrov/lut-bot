@@ -855,3 +855,5 @@ def setup_web(app: web.Application, bot_username: str = ""):
     app.router.add_post("/api/course/call", api_call)
     app.router.add_post("/api/course/file", api_file)
     app.router.add_post("/api/course/view", api_view)
+    from handlers import quest
+    quest.setup_web(app)
