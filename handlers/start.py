@@ -202,6 +202,10 @@ async def cmd_start(message: Message, state: FSMContext):
     #   lm_FUNNELID_src_NAME  → запуск воронки с явным названием источника
     args = message.text.split(None, 1)
     payload = args[1].strip() if len(args) > 1 else None
+    site_vid = None
+    if payload and payload.startswith("site_"):   # site_buy_pack_vab12cd34 → site_buy_pack + визит
+        from handlers.site_links import split_visit
+        payload, site_vid = split_visit(payload)
     ref = payload  # сохраняем как источник (first-touch)
 
     # Определяем: нужно ли автозапустить воронку
@@ -226,6 +230,8 @@ async def cmd_start(message: Message, state: FSMContext):
     )
     if payload and payload.startswith("site_"):   # кнопка с сайта — считаем каждое нажатие
         await db.record_site_click(message.from_user.id, payload)
+        if site_vid:
+            await db.link_site_visit(site_vid, message.from_user.id, payload)
 
     # Без согласия на обработку данных ничего не показываем и воронку
     # не запускаем — payload дождётся принятия

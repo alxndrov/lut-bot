@@ -141,6 +141,8 @@ async def main():
         bot_username = os.getenv("BOT_USERNAME", "malimabibot")
     course.setup_web(webhook_app, bot_username)
     pay_router.setup_web(webhook_app, bot_username)
+    from handlers import site_links
+    site_links.setup_web(webhook_app)   # POST /site-event — счётчик сайта malimabi.com
     asyncio.create_task(pay_router.pay_worker(bot))
     # Кнопка приложения курса: до анонса — только админам
     await _try("кнопка приложения", course.sync_menu_button(bot))

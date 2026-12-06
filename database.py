@@ -704,6 +704,33 @@ async def init_db(existing_cdek_contract: str | None = None):
                 PRIMARY KEY (user_id, link)
             )
         """)
+        # Счётчик самого сайта (POST /site-event, handlers/site_links.py): визит —
+        # случайный номер вкладки (vid), ни cookie, ни IP, ни имён. ref — только домен.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS site_events (
+                id           INTEGER PRIMARY KEY AUTOINCREMENT,
+                vid          TEXT NOT NULL,
+                event        TEXT NOT NULL,
+                detail       TEXT,
+                at           TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                ref          TEXT,
+                utm_source   TEXT,
+                utm_medium   TEXT,
+                utm_campaign TEXT,
+                utm_content  TEXT,
+                width        INTEGER
+            )
+        """)
+        await db.execute("CREATE INDEX IF NOT EXISTS idx_site_events_vid ON site_events(vid)")
+        # Визит с сайта → кто нажал «Старт» в боте (хвост _v<vid> в ссылке)
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS site_visit_users (
+                vid     TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                link    TEXT NOT NULL,
+                at      TIMESTAMP DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
         # Заказы по курсу — то, что мы должны клиенту исполнить: разбор ролика
         # (kind=review) и созвон VIP (kind=call). Номер для людей — «К-{id}».
         # status: review — open → done; call — open → scheduled → done | missed;
@@ -5522,11 +5549,72 @@ async def mark_site_opened(user_id: int, link: str):
         await db.commit()
 
 
+def _site_paid_where(alias: str) -> str:
+    """Оплата «по этой кнопке»: лут — товар лута, остальное — любая опция курса."""
+    return (f"(CASE WHEN {alias}.link = 'site_buy_lut' THEN p.product_id = ? "
+            "ELSE p.course_option_id IS NOT NULL END)")
+
+
+async def record_site_event(vid: str, event: str, detail: str | None, ref: str | None,
+                            utm: list[str], width: int | None):
+    utm = (list(utm) + [None] * 4)[:4]
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """INSERT INTO site_events (vid, event, detail, ref, utm_source, utm_medium,
+                                        utm_campaign, utm_content, width)
+               VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (vid, event, detail, ref, *utm, width),
+        )
+        await db.commit()
+
+
+async def link_site_visit(vid: str, user_id: int, link: str):
+    """Визит сайта нажал «Старт» в боте. Первый переход визита и остаётся."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute("INSERT OR IGNORE INTO site_visit_users (vid, user_id, link) VALUES (?, ?, ?)",
+                         (vid, user_id, link))
+        await db.commit()
+
+
+async def site_visits(since: str = "") -> list[dict]:
+    """Визиты сайта, начавшиеся не раньше since (UTC): откуда пришёл (первое
+    событие визита), дошёл ли до цен, дочитал ли, что нажал, нажал ли «Старт»
+    в боте и оплатил ли после этого."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute(
+            """SELECT g.vid, g.at, g.prices, g.click, g.deep, g.clicks,
+                      f.ref, f.utm_source, f.utm_medium, f.utm_campaign
+                 FROM (SELECT vid, MIN(id) AS first_id, MIN(at) AS at,
+                              MAX(event = 'prices') AS prices, MAX(event = 'click') AS click,
+                              MAX(event = 'scroll' AND detail = '90') AS deep,
+                              GROUP_CONCAT(CASE WHEN event = 'click' THEN detail END) AS clicks
+                         FROM site_events GROUP BY vid) g
+                 JOIN site_events f ON f.id = g.first_id
+                WHERE g.at >= ? ORDER BY g.at""", (since,)) as cur:
+            return [dict(r) for r in await cur.fetchall()]
+
+
+async def site_visit_starts(lut_product_id: int | None = None) -> dict[str, dict]:
+    """vid → {user_id, link, paid, amount}: нажал «Старт» и оплатил ли потом."""
+    paid_where = _site_paid_where("s")
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute(
+            f"""SELECT s.vid, s.user_id, s.link,
+                       EXISTS (SELECT 1 FROM purchases p WHERE p.user_id = s.user_id
+                               AND p.created_at >= s.at AND {paid_where}) AS paid,
+                       COALESCE((SELECT SUM(p.amount) FROM purchases p WHERE p.user_id = s.user_id
+                                 AND p.created_at >= s.at AND {paid_where}), 0) AS amount
+                  FROM site_visit_users s""",
+            (lut_product_id or -1, lut_product_id or -1)) as cur:
+            return {r["vid"]: dict(r) for r in await cur.fetchall()}
+
+
 async def site_funnel(since: str | None = None, lut_product_id: int | None = None) -> list[dict]:
     """По каждой кнопке сайта: людей, нажатий, дошли до экрана оплаты, оплатили
     после перехода (курс — любая опция курса; лут — товар лута) и на сколько."""
-    paid_where = ("(CASE WHEN c.link = 'site_buy_lut' THEN p.product_id = ? "
-                  "ELSE p.course_option_id IS NOT NULL END)")
+    paid_where = _site_paid_where("c")
     async with aiosqlite.connect(DB_PATH) as db:
         db.row_factory = aiosqlite.Row
         async with db.execute(
@@ -6154,7 +6242,7 @@ async def orders_in_progress(user_id: int) -> list[int]:
 FORGET_DELETE = ("support_messages", "reviews", "funnel_queue", "review_push_queue",
                  "course_nudges", "course_views", "course_review_requests", "course_orders", "course_survey",
                  "waitlist_entries", "bonus_reviews", "channel_access", "pending_deliveries",
-                 "product_views", "quest_events", "site_clicks")
+                 "product_views", "quest_events", "site_clicks", "site_visit_users")
 
 
 async def forget_user(user_id: int) -> None:

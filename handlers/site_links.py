@@ -1,6 +1,6 @@
 """Кнопки с сайта malimabi.com → сразу нужный экран в боте (Даня, 06.12.2026).
 
-Сайт ничего о человеке не собирает: «Купить» ведёт в t.me/<бот>?start=site_…,
+На сайте человек ничего не вводит: «Купить» ведёт в t.me/<бот>?start=site_…,
 человек жмёт «Старт», ставит галочки согласия (handlers/start.py) и попадает
 не в каталог, а прямо туда, где платят:
 
@@ -10,13 +10,25 @@
 
 Любая другая ссылка site_… — экран курса со всеми тарифами. Payload всё равно
 сохраняется как источник (users.ref), так что видно, кто пришёл с сайта.
+
+Счётчик сайта: страница шлёт события на POST /site-event (зашёл, дошёл до цен,
+дочитал, нажал кнопку бота) с номером визита — случайным, живёт до закрытия
+вкладки, без cookie и IP. К ссылке на бота страница добавляет _v<номер>
+(site_buy_pack_vab12cd34) — так визит связывается с тем, кто нажал «Старт» и
+оплатил. /site в админ-боте — воронка по источникам и дням.
 """
+import json
 import logging
 import os
+import re
+import time
+from datetime import datetime, timedelta, timezone
+from urllib.parse import urlparse
 
 from aiogram import Router
-from aiogram.filters import Command
+from aiogram.filters import Command, CommandObject
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiohttp import web
 
 import config
 import database as db
@@ -33,6 +45,14 @@ LUT_LINK = "site_buy_lut"
 LUT_PRODUCT_ID = int(os.getenv("SITE_LUT_PRODUCT_ID", "6"))
 FREE_LINK = "site_free"
 FREE_FILE_KEY = "00_nastroyki_blackmagic"     # services/course_files.LESSON_FILES
+
+_VISIT_TAIL = re.compile(r"^(site_[a-z0-9_]+?)_v([A-Za-z0-9]{8})$")
+
+
+def split_visit(payload: str) -> tuple[str, str | None]:
+    """site_buy_pack_vab12cd34 → ("site_buy_pack", "ab12cd34"); без хвоста — как есть."""
+    m = _VISIT_TAIL.match(payload)
+    return (m.group(1), m.group(2)) if m else (payload, None)
 
 
 async def open_link(message: Message, user_id: int, payload: str | None) -> bool:
@@ -148,18 +168,184 @@ async def _free_pdf(message: Message, user_id: int) -> None:
         parse_mode="HTML", reply_markup=more)
 
 
+# ── Счётчик сайта: POST /site-event ───────────────────────────────────────────
+
+EVENTS = {"view", "prices", "scroll", "click"}
+_VID = re.compile(r"^[A-Za-z0-9]{8}$")
+_DETAIL = re.compile(r"^[a-z0-9_]{1,24}$")
+ORIGINS = {"https://malimabi.com", "https://www.malimabi.com"}
+MAX_BODY = 2048
+RATE_PER_MIN = 120                       # событий в минуту с одного адреса — дальше молча не пишем
+_rate: dict[str, tuple[float, int]] = {}
+
+
+def _cors(request: web.Request) -> dict:
+    origin = request.headers.get("Origin", "")
+    return {"Access-Control-Allow-Origin": origin if origin in ORIGINS else "https://malimabi.com",
+            "Access-Control-Allow-Methods": "POST, OPTIONS",
+            "Access-Control-Allow-Headers": "Content-Type", "Vary": "Origin"}
+
+
+def _limited(ip: str) -> bool:
+    now = time.monotonic()
+    if len(_rate) > 5000:
+        _rate.clear()
+    start, n = _rate.get(ip, (now, 0))
+    if now - start > 60:
+        start, n = now, 0
+    _rate[ip] = (start, n + 1)
+    return n >= RATE_PER_MIN
+
+
+def _text(v, n: int = 100) -> str | None:
+    s = str(v).strip()[:n] if v is not None else ""
+    return s or None
+
+
+def _ref_host(ref) -> str | None:
+    """Откуда пришли — только домен, без пути и параметров."""
+    s = _text(ref, 300)
+    if not s:
+        return None
+    host = (urlparse(s if "//" in s else "//" + s).hostname or "").lower()
+    host = re.sub(r"^(www|m|l|lm)\.", "", host)
+    return host[:80] or None
+
+
+def parse_event(raw: bytes) -> dict | None:
+    """Тело события → поля для site_events; None — мусор."""
+    try:
+        d = json.loads(raw)
+    except ValueError:
+        return None
+    if not isinstance(d, dict):
+        return None
+    vid, event = str(d.get("v") or ""), str(d.get("e") or "")
+    if not _VID.match(vid) or event not in EVENTS:
+        return None
+    detail = _text(d.get("x"), 24)
+    if detail and not _DETAIL.match(detail):
+        detail = None
+    utm = [(_text(p) if p else None) for p in str(d.get("utm") or "").split("|")[:4]]
+    try:
+        width = max(0, min(int(d.get("w") or 0), 10000)) or None
+    except (TypeError, ValueError):
+        width = None
+    return {"vid": vid, "event": event, "detail": detail, "ref": _ref_host(d.get("ref")),
+            "utm": utm, "width": width}
+
+
+async def site_event(request: web.Request) -> web.Response:
+    headers = _cors(request)
+    if request.method == "OPTIONS":
+        return web.Response(status=204, headers=headers)
+    if (request.content_length or 0) > MAX_BODY:
+        return web.Response(status=413, headers=headers)
+    raw = await request.content.read(MAX_BODY + 1)
+    origin = request.headers.get("Origin")
+    ip = request.headers.get("X-Forwarded-For", request.remote or "").split(",")[0].strip()
+    ev = parse_event(raw) if len(raw) <= MAX_BODY else None
+    # Чужой сайт или поток событий — отвечаем как обычно, но не пишем
+    if ev and (not origin or origin in ORIGINS) and not _limited(ip):
+        await db.record_site_event(ev["vid"], ev["event"], ev["detail"], ev["ref"], ev["utm"], ev["width"])
+    return web.Response(status=204, headers=headers)
+
+
+def setup_web(app: web.Application) -> None:
+    app.router.add_route("POST", "/site-event", site_event)
+    app.router.add_route("OPTIONS", "/site-event", site_event)
+
+
 # ── /site в админ-боте ─────────────────────────────────────────────────────────
 
 LINK_NAMES = {"site_buy_shot": "Shot on iPhone", "site_buy_cut": "Cut by MALIMABI",
               "site_buy_pack": "Пакет", "site_buy_vip": "VIP", "site_buy_lut": "Лут",
               "site_free": "PDF бесплатно"}
+MSK = timezone(timedelta(hours=3))
+SOURCE_NAMES = {"instagram.com": "Instagram", "t.me": "Telegram", "telegram.org": "Telegram",
+                "youtube.com": "YouTube", "youtu.be": "YouTube", "tiktok.com": "TikTok",
+                "vk.com": "VK", "google.com": "Google", "yandex.ru": "Яндекс", "ya.ru": "Яндекс",
+                "dzen.ru": "Дзен", "pinterest.com": "Pinterest", "threads.net": "Threads"}
+# utm_source=instagram / ig / tg … — те же названия, что у доменов
+UTM_NAMES = {d.split(".")[0]: n for d, n in SOURCE_NAMES.items()} | {
+    "ig": "Instagram", "insta": "Instagram", "tg": "Telegram", "telegram": "Telegram",
+    "yt": "YouTube", "ya": "Яндекс", "yandex": "Яндекс"}
+
+
+def source_of(visit: dict) -> str:
+    """utm_source, если есть; иначе сайт, с которого пришли; иначе «прямой заход»."""
+    utm = (visit.get("utm_source") or "").strip().lower()
+    if utm:
+        return UTM_NAMES.get(utm) or SOURCE_NAMES.get(utm) or utm
+    host = visit.get("ref") or ""
+    if not host or host.endswith("malimabi.com"):
+        return "прямой заход"
+    for domain, name in SOURCE_NAMES.items():
+        if host == domain or host.endswith("." + domain) or host.startswith(domain.split(".")[0] + "."):
+            return name
+    return host
+
+
+def _msk_day(at: str) -> str:
+    d = datetime.strptime(at[:19], "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc).astimezone(MSK)
+    return d.strftime("%d.%m")
+
+
+def _row(c: dict) -> str:
+    s = f"{c['view']} → {c['prices']} → {c['click']} → {c['start']} → {c['paid']}"
+    return s + (f" · {svc.rub(c['amount'])}" if c["amount"] else "")
+
+
+def _new() -> dict:
+    return {"view": 0, "prices": 0, "click": 0, "start": 0, "paid": 0, "amount": 0, "deep": 0}
+
+
+def site_stats(visits: list[dict], starts: dict[str, dict]) -> dict:
+    total, by_src, by_day, buttons = _new(), {}, {}, {}
+    for v in visits:
+        st = starts.get(v["vid"])
+        add = {"view": 1, "prices": int(bool(v["prices"])), "click": int(bool(v["click"])),
+               "start": int(st is not None), "paid": int(bool(st and st["paid"])),
+               "amount": (st or {}).get("amount") or 0, "deep": int(bool(v["deep"]))}
+        for bucket in (total, by_src.setdefault(source_of(v), _new()),
+                       by_day.setdefault(_msk_day(v["at"]), _new())):
+            for k, n in add.items():
+                bucket[k] += n
+        for b in set(filter(None, (v.get("clicks") or "").split(","))):
+            buttons[b] = buttons.get(b, 0) + 1
+    return {"total": total, "by_src": by_src, "by_day": by_day, "buttons": buttons}
+
+
+def visits_report(stats: dict, days: int | None) -> str:
+    t = stats["total"]
+    period = f"за {days} дн." if days else "за всё время"
+    if not t["view"]:
+        return (f"🌐 <b>Сайт malimabi.com</b> {period}\n\nСчётчик пока не прислал ни одного визита "
+                "(его включают на сайте).")
+    pct = lambda n: f" ({round(100 * n / t['view'])}%)" if t["view"] else ""
+    lines = [f"🌐 <b>Сайт malimabi.com</b> {period}", "",
+             f"Зашли <b>{t['view']}</b> → до цен {t['prices']}{pct(t['prices'])} → "
+             f"нажали «Купить» {t['click']}{pct(t['click'])} → «Старт» в боте {t['start']} → "
+             f"оплатили <b>{t['paid']}</b>" + (f" · {svc.rub(t['amount'])}" if t["amount"] else ""),
+             f"Дочитали страницу до конца: {t['deep']}{pct(t['deep'])}"]
+    lines += ["", "<b>Откуда</b> (зашли → цены → «Купить» → «Старт» → оплатили):"]
+    for src, c in sorted(stats["by_src"].items(), key=lambda kv: -kv[1]["view"])[:10]:
+        lines.append(f"• {src}: {_row(c)}")
+    lines += ["", "<b>По дням</b>:"]
+    for day, c in sorted(stats["by_day"].items(), key=lambda kv: kv[0][3:] + kv[0][:2])[-14:]:
+        lines.append(f"• {day}: {_row(c)}")
+    if stats["buttons"]:
+        names = {k.removeprefix(PREFIX): n for k, n in LINK_NAMES.items()}
+        lines += ["", "<b>Какие кнопки жали</b> (визитов): " + " · ".join(
+            f"{names.get(b, b)} {n}" for b, n in sorted(stats["buttons"].items(), key=lambda kv: -kv[1]))]
+    return "\n".join(lines)
 
 
 def site_report(rows: list[dict]) -> str:
     if not rows:
-        return ("🌐 <b>Переходы с сайта</b>\n\nПока никого. Считаем тех, кто нажал «Купить» "
-                "на malimabi.com и потом «Старт» в боте.")
-    lines = ["🌐 <b>Переходы с сайта</b> (нажал «Купить» на сайте → «Старт» в боте)", ""]
+        return ("🤖 <b>Переходы в бота по кнопкам</b>\n\nПока никого. Считаем тех, кто нажал "
+                "«Купить» на malimabi.com и потом «Старт» в боте.")
+    lines = ["🤖 <b>Переходы в бота по кнопкам</b> (нажал «Купить» на сайте → «Старт» в боте)", ""]
     total = {"people": 0, "opened": 0, "paid": 0, "amount": 0}
     for r in rows:
         name = LINK_NAMES.get(r["link"], r["link"])
@@ -173,16 +359,22 @@ def site_report(rows: list[dict]) -> str:
     since = min(r["since"] for r in rows)[:10]
     lines += ["", f"Всего: {total['people']} → {total['opened']} → оплатили {total['paid']}"
                   + (f" на {svc.rub(total['amount'])}" if total["amount"] else ""),
-              f"<i>С {since[8:10]}.{since[5:7]}. «Дошли до оплаты» — согласились с документами "
-              "и увидели экран, куда вела кнопка (у PDF — получили файл). «Оплатили» — курс "
-              "(любой тариф) или лут после перехода. Сайт сам ничего не собирает: кто нажал "
-              "«Купить» и не нажал «Старт», сюда не попадает.</i>"]
+              f"<i>С {since[8:10]}.{since[5:7]}, за всё время. «Дошли до оплаты» — согласились с "
+              "документами и увидели экран, куда вела кнопка (у PDF — получили файл). «Оплатили» — "
+              "курс (любой тариф) или лут после перехода.</i>"]
     return "\n".join(lines)
 
 
 @admin_router.message(Command("site"))
-async def cmd_site(message: Message):
+async def cmd_site(message: Message, command: CommandObject | None = None):
+    """/site — за 7 дней, /site 30 — за 30, /site all — за всё время."""
     if message.from_user.id not in config.ADMIN_IDS:
         return
-    rows = await db.site_funnel(lut_product_id=LUT_PRODUCT_ID)
-    await message.answer(site_report(rows), parse_mode="HTML")
+    arg = ((command.args if command else "") or "").strip().lower()
+    days = None if arg in ("all", "всё", "все") else (int(arg) if arg.isdigit() and int(arg) > 0 else 7)
+    since = ((datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
+             if days else "")
+    stats = site_stats(await db.site_visits(since), await db.site_visit_starts(LUT_PRODUCT_ID))
+    await message.answer(visits_report(stats, days), parse_mode="HTML")
+    await message.answer(site_report(await db.site_funnel(lut_product_id=LUT_PRODUCT_ID)),
+                         parse_mode="HTML")

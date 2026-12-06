@@ -100,8 +100,8 @@ class SiteLinksTest(unittest.IsolatedAsyncioTestCase):
         self.assertEqual((lut["opened"], lut["paid"]), (0, 0))
 
         msg = message(config.ADMIN_IDS[0], "/site")
-        await site_links.cmd_site(msg)
-        text = msg.answer.await_args.args[0]
+        await site_links.cmd_site(msg, mock.Mock(args=None))
+        text = msg.answer.await_args_list[1].args[0]
         self.assertIn("Cut by MALIMABI</b>: пришли 1, нажатий 3 → дошли до оплаты 1 → оплатили <b>1</b>",
                       text)
         self.assertIn("Всего: 2 → 1 → оплатили 1 на 5 990 ₽", text)
@@ -143,3 +143,94 @@ class SiteLinksTest(unittest.IsolatedAsyncioTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SiteCounterTest(unittest.IsolatedAsyncioTestCase):
+    """Счётчик сайта: POST /site-event → /site, визит связывается с ботом через _v<номер>."""
+
+    async def asyncSetUp(self):
+        from aiohttp import web
+        from aiohttp.test_utils import TestClient, TestServer
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = db.DB_PATH
+        db.DB_PATH = os.path.join(self.tmp.name, "t.db")
+        await db.init_db()
+        site_links._rate.clear()
+        p = mock.patch.object(config, "POLICY_REQUIRED", False)
+        p.start()
+        self.addCleanup(p.stop)
+        app = web.Application()
+        site_links.setup_web(app)
+        self.client = TestClient(TestServer(app))
+        await self.client.start_server()
+
+    async def asyncTearDown(self):
+        await self.client.close()
+        db.DB_PATH = self.old
+        self.tmp.cleanup()
+
+    async def send(self, body, origin="https://malimabi.com"):
+        r = await self.client.post("/site-event", data=json.dumps(body) if isinstance(body, dict) else body,
+                                   headers={"Content-Type": "text/plain", "Origin": origin})
+        self.assertEqual(r.status, 204)
+        self.assertEqual(r.headers["Access-Control-Allow-Origin"], "https://malimabi.com")
+
+    def test_split_visit(self):
+        self.assertEqual(site_links.split_visit("site_buy_pack_vab12cd34"), ("site_buy_pack", "ab12cd34"))
+        self.assertEqual(site_links.split_visit("site_free_vAB12cd3Z"), ("site_free", "AB12cd3Z"))
+        self.assertEqual(site_links.split_visit("site_buy_pack"), ("site_buy_pack", None))
+        self.assertEqual(site_links.split_visit("site_buy_vip_vshort"), ("site_buy_vip_vshort", None))
+
+    async def test_events_saved_and_junk_ignored(self):
+        await self.send({"v": "ab12cd34", "e": "view", "t": 1, "w": 390,
+                         "ref": "https://l.instagram.com/?u=https%3A%2F%2Fmalimabi.com",
+                         "utm": "instagram|bio|dec||"})
+        await self.send({"v": "ab12cd34", "e": "click", "x": "buy_cut"})
+        await self.send({"v": "ab12cd34", "e": "hack"})                     # нет такого события
+        await self.send({"v": "../etc", "e": "view"})                       # кривой номер визита
+        await self.send(b"not json")
+        await self.send({"v": "zz12cd34", "e": "view"}, origin="https://evil.example")
+        async with aiosqlite.connect(db.DB_PATH) as c:
+            rows = await (await c.execute(
+                "SELECT vid, event, detail, ref, utm_source, utm_medium, utm_campaign, utm_content, width "
+                "FROM site_events ORDER BY id")).fetchall()
+        self.assertEqual(rows, [("ab12cd34", "view", None, "instagram.com", "instagram", "bio", "dec", None, 390),
+                                ("ab12cd34", "click", "buy_cut", None, None, None, None, None, None)])
+        r = await self.client.options("/site-event", headers={"Origin": "https://malimabi.com"})
+        self.assertEqual(r.status, 204)
+
+    async def test_full_funnel_in_report(self):
+        for vid, ref, utm, events in [
+                ("aaaaaaa1", "https://l.instagram.com/", "", ["view", "prices", "click"]),
+                ("aaaaaaa2", "https://www.instagram.com/", "", ["view", "prices"]),
+                ("aaaaaaa3", "", "telegram|channel|x|", ["view"]),
+                ("aaaaaaa4", "", "", ["view", "prices", "click"])]:
+            for e in events:
+                await self.send({"v": vid, "e": e, "x": "buy_pack" if e == "click" else None,
+                                 "ref": ref, "utm": utm})
+        await self.send({"v": "aaaaaaa1", "e": "scroll", "x": "90"})
+        await start.cmd_start(message(7, "/start site_buy_pack_vaaaaaaa1"), mock.Mock())
+        await start.cmd_start(message(8, "/start site_buy_pack_vaaaaaaa4"), mock.Mock())
+        self.assertEqual((await db.get_user(7))["ref"], "site_buy_pack")    # источник — без номера визита
+        async with aiosqlite.connect(db.DB_PATH) as c:
+            await c.execute("INSERT INTO purchases (user_id, product_id, amount, course_option_id, created_at) "
+                            "VALUES (7, 14, 8990, 3, '2999-01-01 00:00:00')")
+            await c.commit()
+
+        msg = message(config.ADMIN_IDS[0], "/site")
+        await site_links.cmd_site(msg, mock.Mock(args="all"))
+        text = msg.answer.await_args_list[0].args[0]
+        self.assertIn("Зашли <b>4</b> → до цен 3 (75%) → нажали «Купить» 2 (50%) → «Старт» в боте 2 → "
+                      "оплатили <b>1</b> · 8 990 ₽", text)
+        self.assertIn("Дочитали страницу до конца: 1 (25%)", text)
+        self.assertIn("• Instagram: 2 → 2 → 1 → 1 → 1 · 8 990 ₽", text)
+        self.assertIn("• Telegram: 1 → 0 → 0 → 0 → 0", text)
+        self.assertIn("• прямой заход: 1 → 1 → 1 → 1 → 0", text)
+        self.assertIn("Пакет 2", text)
+        bot_side = msg.answer.await_args_list[1].args[0]
+        self.assertIn("Пакет</b>: пришли 2", bot_side)
+
+    async def test_empty_report(self):
+        msg = message(config.ADMIN_IDS[0], "/site")
+        await site_links.cmd_site(msg, mock.Mock(args=None))
+        self.assertIn("ни одного визита", msg.answer.await_args_list[0].args[0])
