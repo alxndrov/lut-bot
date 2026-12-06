@@ -179,6 +179,9 @@ async def cb_policy_accept(callback: CallbackQuery, state: FSMContext | None = N
         from handlers import course_offer
         await course_offer.claim(callback.message, callback.from_user.id, payload[6:])
         return
+    from handlers import site_links   # кнопки с сайта — сразу к оплате
+    if await site_links.open_link(callback.message, callback.from_user.id, payload):
+        return
     from handlers import blogger_order   # бесплатный заказ блогера
     if payload and payload.startswith(blogger_order.PREFIX):
         await blogger_order.claim(callback.message, callback.from_user, state,
@@ -221,6 +224,8 @@ async def cmd_start(message: Message, state: FSMContext):
         first_name=message.from_user.first_name or "",
         ref=ref,
     )
+    if payload and payload.startswith("site_"):   # кнопка с сайта — считаем каждое нажатие
+        await db.record_site_click(message.from_user.id, payload)
 
     # Без согласия на обработку данных ничего не показываем и воронку
     # не запускаем — payload дождётся принятия
@@ -243,6 +248,10 @@ async def cmd_start(message: Message, state: FSMContext):
     if payload and payload.startswith("offer_"):   # личная скидка на курс — handlers/course_offer.py
         from handlers import course_offer
         await course_offer.claim(message, message.from_user.id, payload[6:])
+        return
+
+    from handlers import site_links   # кнопки с сайта — сразу к оплате
+    if await site_links.open_link(message, message.from_user.id, payload):
         return
 
     from handlers import blogger_order   # бесплатный заказ блогера

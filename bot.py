@@ -171,6 +171,8 @@ async def main():
         admin_dp.include_router(course_gift.router)   # /gift — курс в подарок
         admin_dp.include_router(blogger_order.admin_router)   # /blogger — товар блогеру
         admin_dp.include_router(course_offer.admin_router)   # /offer — личное предложение на курс
+        from handlers import site_links
+        admin_dp.include_router(site_links.admin_router)     # /site — переходы с сайта
         admin_dp.include_router(course_survey.admin_router)  # /survey — опрос покупателей курса
         admin_dp.include_router(manual_sale.router)    # /sale — продажа вне бота
         admin_dp.include_router(expenses.router)
@@ -204,6 +206,7 @@ async def main():
                 BotCommand(command="gift", description="🎁 Курс в подарок"),
                 BotCommand(command="blogger", description="🎬 Бесплатный товар блогеру"),
                 BotCommand(command="offers", description="🤍 Личные предложения на курс"),
+                BotCommand(command="site", description="🌐 Переходы с сайта"),
                 BotCommand(command="nalog", description="🧾 Чеки «Мой налог» (ЮKassa)"),
                 BotCommand(command="finance", description="💳 Финансы"),
                 BotCommand(command="payments", description="🔀 Оплата: Prodamus / ЮKassa"),

@@ -1,0 +1,145 @@
+"""Кнопки «Купить» на malimabi.com → сразу экран оплаты в боте (06.12.2026)."""
+import json
+import os
+import tempfile
+import unittest
+from datetime import datetime
+from unittest import mock
+
+import aiosqlite
+
+import config
+import database as db
+from handlers import site_links, start
+from services import course as svc
+
+
+def message(user_id=5, text=""):
+    msg = mock.AsyncMock()
+    msg.from_user.id = user_id
+    msg.from_user.username = "u"
+    msg.from_user.first_name = "U"
+    msg.text = text
+    return msg
+
+
+def buttons(call):
+    return [b for row in call.kwargs["reply_markup"].inline_keyboard for b in row]
+
+
+class SiteLinksTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = db.DB_PATH
+        db.DB_PATH = os.path.join(self.tmp.name, "t.db")
+        await db.init_db()
+        async with aiosqlite.connect(db.DB_PATH) as c:
+            await c.execute("INSERT INTO products(id, name, description, price, category, active) "
+                            "VALUES (14, 'Курс', '', 0, 'infobiz', 1), "
+                            "(6, 'MALIMABI LUT APPLE LOG', 'Лут', 500, 'digital', 1)")
+            for row in [(1, "shooting", "Shot on iPhone — съёмка", "shooting", 2990, 3990, 4990, 0),
+                        (2, "editing", "Cut by MALIMABI — монтаж", "editing", 3490, 4790, 5990, 0),
+                        (3, "bundle", "Пакет: съёмка + монтаж", "shooting,editing", 4990, 6990, 8990, 0),
+                        (4, "vip", "VIP: пакет + созвон с Мишей", "shooting,editing", 12490, 12490, 12490, 1)]:
+                await c.execute("INSERT INTO course_options (id, product_id, slug, title, sections, "
+                                "price, price_mid, price_full, call_bonus) "
+                                "VALUES (?, 14, ?, ?, ?, ?, ?, ?, ?)", row)
+            await c.commit()
+        for target, attr, value in [
+                (svc, "now_msk", mock.Mock(return_value=datetime(2026, 12, 6, 13, 0, tzinfo=svc.MSK))),
+                (config, "POLICY_REQUIRED", True), (config, "LAVA_ENABLED", True),
+                (config, "PRODAMUS_SHOP_URL", "https://shop.example"),
+                (config, "PAY_BASE_URL", "https://app.malimabi.com")]:
+            p = mock.patch.object(target, attr, value)
+            p.start()
+            self.addCleanup(p.stop)
+
+    async def asyncTearDown(self):
+        db.DB_PATH = self.old
+        self.tmp.cleanup()
+
+    async def test_tariff_link_opens_payment_after_consent(self):
+        """Новый человек: /start site_buy_cut → галочки → сразу оплата монтажа."""
+        msg = message(text="/start site_buy_cut")
+        await start.cmd_start(msg, mock.Mock())
+        self.assertIn("формальностей", msg.answer.await_args.args[0])   # сначала согласие
+        self.assertEqual((await db.get_user(5))["ref"], "site_buy_cut")
+
+        cb = mock.AsyncMock()
+        cb.from_user.id = 5
+        cb.message.reply_markup = start.policy_keyboard(offer_on=True, consent_on=True)
+        await start.cb_policy_accept(cb, mock.AsyncMock())
+        call = cb.message.answer.await_args
+        self.assertIn("Cut by MALIMABI — монтаж", call.args[0])
+        self.assertIn(svc.rub(svc.price_for((await db.get_course_option(2)))), call.args[0])
+        urls = [b.url for b in buttons(call) if b.url]
+        self.assertEqual(len(urls), 2)                                      # РФ и зарубежная карта
+        self.assertTrue(all(u.startswith("https://app.malimabi.com/pay/") for u in urls))
+        self.assertIn("course:show", [b.callback_data for b in buttons(call)])
+
+    async def test_stats(self):
+        """Нажал на сайте «Купить» дважды → согласился → оплатил: всё видно в /site."""
+        for _ in range(2):
+            await start.cmd_start(message(text="/start site_buy_cut"), mock.Mock())
+        await start.cmd_start(message(6, "/start site_buy_lut"), mock.Mock())   # не дал согласие
+        rows = {r["link"]: r for r in await db.site_funnel(lut_product_id=6)}
+        self.assertEqual((rows["site_buy_cut"]["people"], rows["site_buy_cut"]["clicks"],
+                          rows["site_buy_cut"]["opened"]), (1, 2, 0))
+
+        await db.accept_policy(5)
+        await start.cmd_start(message(text="/start site_buy_cut"), mock.Mock())
+        async with aiosqlite.connect(db.DB_PATH) as c:
+            await c.execute("INSERT INTO purchases (user_id, product_id, amount, course_option_id, "
+                            "created_at) VALUES (5, 14, 5990, 2, '2999-01-01 00:00:00'), "
+                            "(6, 14, 4990, 1, '2999-01-01 00:00:00')")   # 6 купил курс, а пришёл за лутом
+            await c.commit()
+        rows = {r["link"]: r for r in await db.site_funnel(lut_product_id=6)}
+        cut, lut = rows["site_buy_cut"], rows["site_buy_lut"]
+        self.assertEqual((cut["people"], cut["clicks"], cut["opened"], cut["paid"], cut["amount"]),
+                         (1, 3, 1, 1, 5990))
+        self.assertEqual((lut["opened"], lut["paid"]), (0, 0))
+
+        msg = message(config.ADMIN_IDS[0], "/site")
+        await site_links.cmd_site(msg)
+        text = msg.answer.await_args.args[0]
+        self.assertIn("Cut by MALIMABI</b>: пришли 1, нажатий 3 → дошли до оплаты 1 → оплатили <b>1</b>",
+                      text)
+        self.assertIn("Всего: 2 → 1 → оплатили 1 на 5 990 ₽", text)
+
+    async def test_owned_tariff_shows_course(self):
+        await db.accept_policy(5)
+        with mock.patch.object(db, "get_user_course_sections", mock.AsyncMock(return_value={"editing"})), \
+                mock.patch("handlers.course.send_course", mock.AsyncMock()) as send:
+            msg = message(text="/start site_buy_cut")
+            await start.cmd_start(msg, mock.Mock())
+        self.assertIn("уже есть", msg.answer.await_args.args[0])
+        send.assert_awaited_once()
+
+    async def test_lut_card_with_pay_buttons(self):
+        await db.accept_policy(5)
+        msg = message(text="/start site_buy_lut")
+        await start.cmd_start(msg, mock.Mock())
+        call = msg.answer.await_args
+        self.assertIn("MALIMABI LUT APPLE LOG", call.args[0])
+        self.assertIn("500 ₽", call.args[0])
+        self.assertTrue(any(b.url for b in buttons(call)))
+
+    async def test_free_pdf(self):
+        await db.accept_policy(5)
+        await db.set_setting("course_files", json.dumps(
+            {"00_nastroyki_blackmagic": {"file_id": "PDF1", "title": "Настройки Blackmagic Camera"}}))
+        msg = message(text="/start site_free")
+        await start.cmd_start(msg, mock.Mock())
+        self.assertEqual(msg.answer_document.await_args.args[0], "PDF1")
+
+    async def test_unknown_site_link_shows_course_and_other_links_untouched(self):
+        await db.accept_policy(5)
+        with mock.patch("handlers.course.send_course", mock.AsyncMock()) as send:
+            self.assertTrue(await site_links.open_link(message(), 5, "site_new_button"))
+        send.assert_awaited_once()
+        self.assertFalse(await site_links.open_link(message(), 5, "lm_x"))
+        self.assertFalse(await site_links.open_link(message(), 5, None))
+
+
+if __name__ == "__main__":
+    unittest.main()

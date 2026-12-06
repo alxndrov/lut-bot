@@ -690,6 +690,20 @@ async def init_db(existing_cdek_contract: str | None = None):
                 PRIMARY KEY (user_id, kind)
             )
         """)
+        # Переходы с сайта malimabi.com: кнопка «Купить» → t.me/<бот>?start=site_…
+        # (handlers/site_links.py). Сайт сам ничего не считает — считаем здесь:
+        # нажал «Старт» (first_at), дошёл до экрана оплаты после согласия (opened_at).
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS site_clicks (
+                user_id   INTEGER NOT NULL,
+                link      TEXT NOT NULL,
+                first_at  TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                last_at   TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                times     INTEGER NOT NULL DEFAULT 1,
+                opened_at TIMESTAMP,
+                PRIMARY KEY (user_id, link)
+            )
+        """)
         # Заказы по курсу — то, что мы должны клиенту исполнить: разбор ролика
         # (kind=review) и созвон VIP (kind=call). Номер для людей — «К-{id}».
         # status: review — open → done; call — open → scheduled → done | missed;
@@ -5484,6 +5498,53 @@ async def quest_funnel() -> dict[str, int]:
     return out
 
 
+async def record_site_click(user_id: int, link: str):
+    """Пришёл в бот по кнопке с сайта (до согласия — его ещё может не быть)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """INSERT INTO site_clicks (user_id, link) VALUES (?, ?)
+               ON CONFLICT(user_id, link) DO UPDATE SET last_at = CURRENT_TIMESTAMP,
+                   times = times + 1""",
+            (user_id, link),
+        )
+        await db.commit()
+
+
+async def mark_site_opened(user_id: int, link: str):
+    """Дошёл до экрана, куда вела кнопка (согласие уже есть)."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        await db.execute(
+            """INSERT INTO site_clicks (user_id, link, opened_at) VALUES (?, ?, CURRENT_TIMESTAMP)
+               ON CONFLICT(user_id, link) DO UPDATE SET
+                   opened_at = COALESCE(opened_at, CURRENT_TIMESTAMP)""",
+            (user_id, link),
+        )
+        await db.commit()
+
+
+async def site_funnel(since: str | None = None, lut_product_id: int | None = None) -> list[dict]:
+    """По каждой кнопке сайта: людей, нажатий, дошли до экрана оплаты, оплатили
+    после перехода (курс — любая опция курса; лут — товар лута) и на сколько."""
+    paid_where = ("(CASE WHEN c.link = 'site_buy_lut' THEN p.product_id = ? "
+                  "ELSE p.course_option_id IS NOT NULL END)")
+    async with aiosqlite.connect(DB_PATH) as db:
+        db.row_factory = aiosqlite.Row
+        async with db.execute(
+            f"""SELECT c.link, COUNT(*) AS people, SUM(c.times) AS clicks,
+                       SUM(c.opened_at IS NOT NULL) AS opened,
+                       SUM(EXISTS (SELECT 1 FROM purchases p WHERE p.user_id = c.user_id
+                                   AND p.created_at >= c.first_at AND {paid_where})) AS paid,
+                       COALESCE(SUM((SELECT SUM(p.amount) FROM purchases p WHERE p.user_id = c.user_id
+                                     AND p.created_at >= c.first_at AND {paid_where})), 0) AS amount,
+                       MIN(c.first_at) AS since
+                  FROM site_clicks c
+                 WHERE c.first_at >= COALESCE(?, '')
+                 GROUP BY c.link ORDER BY people DESC""",
+            (lut_product_id or -1, lut_product_id or -1, since),
+        ) as cur:
+            return [dict(r) for r in await cur.fetchall()]
+
+
 async def record_course_view(user_id: int, source: str):
     """source: bot — экран курса в боте, app — мини-приложение."""
     async with aiosqlite.connect(DB_PATH) as db:
@@ -6093,7 +6154,7 @@ async def orders_in_progress(user_id: int) -> list[int]:
 FORGET_DELETE = ("support_messages", "reviews", "funnel_queue", "review_push_queue",
                  "course_nudges", "course_views", "course_review_requests", "course_orders", "course_survey",
                  "waitlist_entries", "bonus_reviews", "channel_access", "pending_deliveries",
-                 "product_views", "quest_events")
+                 "product_views", "quest_events", "site_clicks")
 
 
 async def forget_user(user_id: int) -> None:
