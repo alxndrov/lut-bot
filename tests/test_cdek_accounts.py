@@ -71,7 +71,8 @@ class CdekContractTests(unittest.IsolatedAsyncioTestCase):
         self.old.get_order_info.return_value = {"status_codes": ["DELIVERED"]}
         self.new.get_order_info.return_value = {"status_codes": ["DELIVERED"]}
         bot = SimpleNamespace(send_message=AsyncMock())
-        with patch.object(tracker.asyncio, "sleep", AsyncMock()):
+        with patch.object(tracker.asyncio, "sleep", AsyncMock()), \
+                patch("handlers.order_actions.auto_ship_from_cdek", AsyncMock()):
             await tracker._check_once(bot)
         self.old.get_order_info.assert_awaited_once_with("old-uuid")
         self.new.get_order_info.assert_awaited_once_with("new-uuid")

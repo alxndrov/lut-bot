@@ -40,7 +40,9 @@ class KeepReminderTests(unittest.IsolatedAsyncioTestCase):
         self.patches = [patch("services.cdek_accounts.client_for_order", return_value=self.client),
                         patch.object(tracker, "_notify_admins", self.admins),
                         patch.object(tracker, "_after_final", AsyncMock()),
-                        patch.object(tracker.asyncio, "sleep", AsyncMock())]
+                        patch.object(tracker.asyncio, "sleep", AsyncMock()),
+                        # автоотметка «Отправлен» по СДЭК — в test_cdek_autoship
+                        patch("handlers.order_actions.auto_ship_from_cdek", AsyncMock())]
         for p in self.patches:
             p.start()
 

@@ -1196,7 +1196,11 @@ async def cb_order_shipped(callback: CallbackQuery):
     request_sync()
     sw = _ship(order)
     await callback.answer(f"Отмечено: заказ {sw['stage']} {sw['icon']}")
+    await _after_shipped(callback.bot, order, callback.from_user.id)
 
+
+async def _after_shipped(bot, order: dict, shipper_id: int | None):
+    """Что следует за отметкой «Отправлен» — и по кнопке, и по СДЭК."""
     # Расходники (коробка/поп-фильтр) списываем в момент отправки — именно
     # тогда товар реально уходит в коробку, а не когда его напечатали.
     # Со счёта того, кто нажал кнопку — он и паковал своими запасами.
@@ -1204,8 +1208,8 @@ async def cb_order_shipped(callback: CallbackQuery):
     # заказа (consumables.order_alerts из _send_order_notify)
     from handlers import consumables
     total = _order_positions(order)
-    await consumables.apply_stock_delta(
-        callback.from_user.id, order, set(range(1, total + 1)), -1)
+    if shipper_id:
+        await consumables.apply_stock_delta(shipper_id, order, set(range(1, total + 1)), -1)
 
     # Пуш с просьбой оставить отзыв — отсчёт от отправки, не от оплаты:
     # заказ может ждать печати неделями, и «через 5 дней» должно значить
@@ -1234,8 +1238,53 @@ async def cb_order_shipped(callback: CallbackQuery):
                                          order_id=order["id"])
 
     order = await db.get_order(order["id"])
-    await _sync_order_messages(callback, order)
+    await _sync_order_messages(bot, order)
     await _notify_client_shipped(order)
+
+
+AUTO_SHIP_KEY = "cdek_autoshipped:{}"   # отметил бот; сняли руками — второй раз не ставим
+
+
+async def auto_ship_from_cdek(bot, order: dict, at: str | None, status: str = "") -> bool:
+    """СДЭК принял посылку, а «Отправлен» никто не нажал — отмечаем сами.
+
+    Отправителем считаем исполнителя заказа (или единственного, кто печатал):
+    с него, как и по кнопке, списываются расходники, и он может снять
+    отметку. Нет ни того, ни другого — отметка без расходников, админам
+    об этом сказано. Отметку, которую сняли руками, второй раз не ставим.
+    """
+    if order.get("shipped_at") or order.get("pickup"):
+        return False
+    if await db.get_setting(AUTO_SHIP_KEY.format(order["id"])):
+        return False
+    printers = list(dict.fromkeys(db.printer_ids(order)))
+    shipper_id = order.get("assignee_id") or (printers[0] if len(printers) == 1 else None)
+    await _ensure_admin_names()
+    shipper_name = _printer_name(order, shipper_id) if shipper_id else "СДЭК"
+    if not await db.set_order_shipped(order["id"], shipper_id, shipper_name, at):
+        return False
+    await db.set_setting(AUTO_SHIP_KEY.format(order["id"]), at or "1")
+    request_sync()
+    printed = _all_printed(order, await db.get_order_prints(order["id"]))
+    await _after_shipped(bot, order, shipper_id)
+
+    num = order.get("order_code") or order.get("prodamus_order_id") or order["id"]
+    when = ""
+    if at:
+        when = " " + (datetime.strptime(at, "%Y-%m-%d %H:%M:%S") + timedelta(hours=3)).strftime("%d.%m в %H:%M")
+    text = (f"📦 <b>{html.escape(str(num))}</b>: СДЭК принял посылку{when}"
+            + (f" ({html.escape(status)})" if status else "")
+            + " — отметил «Отправлен» сам, кнопку нажимать не нужно.")
+    if shipper_id:
+        text += f"\nРасходники списаны у {html.escape(shipper_name)}."
+    else:
+        text += "\n⚠️ Исполнителя нет — расходники не списаны."
+    if not printed:
+        text += "\n⚠️ Печать отмечена не по всем позициям."
+    from handlers.prodamus_webhook import _send_notify
+    await _send_notify(None, text)
+    logger.info(f"CDEK: {num} — автоотметка «Отправлен» ({at}, {status}), отправитель {shipper_name}")
+    return True
 
 
 @router.callback_query(F.data.startswith("order_unship:"))
@@ -1251,7 +1300,8 @@ async def cb_order_unship(callback: CallbackQuery):
         return
 
     allowed = {order.get("shipped_by_id"), order.get("assignee_id")} - {None}
-    if callback.from_user.id not in allowed:
+    # Отметку без отправителя (поставил бот по СДЭК) может снять любой админ
+    if allowed and callback.from_user.id not in allowed:
         await callback.answer(
             f"Откатить может только {order.get('shipped_by_name') or order.get('assignee_name')}.",
             show_alert=True,

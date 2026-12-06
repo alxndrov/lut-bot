@@ -3553,14 +3553,17 @@ async def clear_order_printed(order_id: int):
         await db.commit()
 
 
-async def set_order_shipped(order_id: int, user_id: int, user_name: str) -> bool:
-    """Отмечает заказ отправленным. True — если отметка проставлена сейчас."""
+async def set_order_shipped(order_id: int, user_id: int | None, user_name: str,
+                            at: str | None = None) -> bool:
+    """Отмечает заказ отправленным. True — если отметка проставлена сейчас.
+    at — когда (UTC, «YYYY-MM-DD HH:MM:SS»): при автоотметке по СДЭК —
+    время приёма посылки, а не опроса."""
     async with aiosqlite.connect(DB_PATH) as db:
         cur = await db.execute(
-            """UPDATE orders SET shipped_at = CURRENT_TIMESTAMP,
+            """UPDATE orders SET shipped_at = COALESCE(?, CURRENT_TIMESTAMP),
                                  shipped_by_id = ?, shipped_by_name = ?
                WHERE id = ? AND shipped_at IS NULL""",
-            (user_id, user_name, order_id),
+            (at, user_id, user_name, order_id),
         )
         await db.commit()
         return cur.rowcount > 0

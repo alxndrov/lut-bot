@@ -31,6 +31,10 @@ class ClientOrderWidgetTest(unittest.IsolatedAsyncioTestCase):
                             "'2026-11-11 08:00:00', '2026-11-11 21:30:00', '10345883523')",
                             (SUMMARY,))
             await c.commit()
+        # Автоотметка «Отправлен» по СДЭК проверяется в test_cdek_autoship
+        p = mock.patch("handlers.order_actions.auto_ship_from_cdek", mock.AsyncMock())
+        p.start()
+        self.addCleanup(p.stop)
 
     async def asyncTearDown(self):
         db.DB_PATH = self.old

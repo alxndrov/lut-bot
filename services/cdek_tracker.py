@@ -26,6 +26,10 @@ ARRIVED_CODES = {
 }
 # Уже получена — сообщать о прибытии поздно, просто закрываем отслеживание
 FINAL_CODES = {"DELIVERED", "NOT_DELIVERED"}
+# Посылки у СДЭК ещё нет: заявка заведена или отклонена/удалена. Любой другой
+# статус (первый — RECEIVED_AT_SHIPMENT_WAREHOUSE, «принят на склад
+# отправителя») значит, что посылку сдали — заказ отправлен
+NOT_SHIPPED_CODES = {"ACCEPTED", "CREATED", "INVALID", "REMOVED"}
 KEEP_REMIND_HOURS = 48            # за сколько до конца бесплатного хранения напомнить
 
 
@@ -153,6 +157,8 @@ async def _check_once(bot: Bot):
             continue
         await _save_cost(order, info.get("total_sum"))
         codes = set(info.get("status_codes") or [])
+        if not order.get("shipped_at") and codes - NOT_SHIPPED_CODES:
+            await _auto_ship(bot, order, info)
         final = next((c for c in sorted(FINAL_CODES) if c in codes), None)
 
         if final:
@@ -202,6 +208,31 @@ async def _check_once(bot: Bot):
                         f"клиент {order['user_id']} уведомлён {'виджетом' if widget else 'текстом'}")
 
         await asyncio.sleep(0.5)   # не частим с запросами к СДЭК
+
+
+async def _auto_ship(bot: Bot, order: dict, info: dict):
+    """СДЭК уже везёт посылку, а «Отправлен» не отмечен — отмечаем по СДЭК.
+    Время — первого статуса после сдачи посылки (статусы идут по порядку)."""
+    dates = info.get("status_dates") or {}          # от старых к новым
+    first = next((c for c in dates if c not in NOT_SHIPPED_CODES), None)
+    from handlers import order_actions
+    try:
+        await order_actions.auto_ship_from_cdek(
+            bot, order, _utc(dates.get(first)) if first else None,
+            status=_STATUS_RU.get(first, first or ""))
+    except Exception:
+        logger.exception(f"CDEK: автоотметка отправки заказа {order.get('order_code')}")
+
+
+_STATUS_RU = {
+    "RECEIVED_AT_SHIPMENT_WAREHOUSE": "принят на склад отправителя",
+    "READY_FOR_SHIPMENT_IN_SENDER_CITY": "готов к отправке в городе отправителя",
+    "TAKEN_BY_TRANSPORTER_FROM_SENDER_CITY": "передан перевозчику",
+    "SENT_TO_TRANSIT_CITY": "отправлен в город-транзит",
+    "SENT_TO_RECIPIENT_CITY": "отправлен в город получателя",
+    "ACCEPTED_AT_PICK_UP_POINT": "уже в пункте выдачи",
+    "DELIVERED": "уже вручён",
+}
 
 
 async def _save_cost(order: dict, total) -> bool:
