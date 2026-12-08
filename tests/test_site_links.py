@@ -101,7 +101,7 @@ class SiteLinksTest(unittest.IsolatedAsyncioTestCase):
 
         msg = message(config.ADMIN_IDS[0], "/site")
         await site_links.cmd_site(msg, mock.Mock(args=None))
-        text = msg.answer.await_args_list[1].args[0]
+        text = msg.answer.await_args_list[0].args[0]
         self.assertIn("Cut by MALIMABI</b>: пришли 1, нажатий 3 → дошли до оплаты 1 → оплатили <b>1</b>",
                       text)
         self.assertIn("Всего: 2 → 1 → оплатили 1 на 5 990 ₽", text)
@@ -227,10 +227,52 @@ class SiteCounterTest(unittest.IsolatedAsyncioTestCase):
         self.assertIn("• Telegram: 1 → 0 → 0 → 0 → 0", text)
         self.assertIn("• прямой заход: 1 → 1 → 1 → 1 → 0", text)
         self.assertIn("Пакет 2", text)
-        bot_side = msg.answer.await_args_list[1].args[0]
+        bot_side = msg.answer.await_args_list[0].args[0]
         self.assertIn("Пакет</b>: пришли 2", bot_side)
 
     async def test_empty_report(self):
         msg = message(config.ADMIN_IDS[0], "/site")
         await site_links.cmd_site(msg, mock.Mock(args=None))
         self.assertIn("ни одного визита", msg.answer.await_args_list[0].args[0])
+
+
+class StatsButtonsTest(unittest.IsolatedAsyncioTestCase):
+    async def asyncSetUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.old = db.DB_PATH
+        db.DB_PATH = os.path.join(self.tmp.name, "t.db")
+        await db.init_db()
+        await db.record_site_event("aaaaaaa1", "view", None, "instagram.com", [], None)
+        async with aiosqlite.connect(db.DB_PATH) as c:   # визит 20 дней назад
+            await c.execute("INSERT INTO site_events (vid, event, at) VALUES "
+                            "('old00001', 'view', datetime('now', '-20 days'))")
+            await c.commit()
+
+    async def asyncTearDown(self):
+        db.DB_PATH = self.old
+        self.tmp.cleanup()
+
+    async def test_period_buttons(self):
+        text, kb = await site_links.stats_screen(7)
+        self.assertIn("за 7 дн.", text)
+        self.assertIn("Зашли <b>1</b>", text)
+        self.assertIn("Переходы в бота по кнопкам", text)               # одно сообщение — обе части
+        labels = [b.text for row in kb.inline_keyboard for b in row]
+        self.assertEqual(labels, ["Сегодня", "• 7 дней", "30 дней", "Всё время", "🔄 Обновить"])
+
+        cb = mock.AsyncMock()
+        cb.from_user.id = config.ADMIN_IDS[0]
+        cb.data = "site:all"
+        await site_links.cb_site(cb)
+        text = cb.message.edit_text.await_args.args[0]
+        self.assertIn("за всё время", text)
+        self.assertIn("Зашли <b>2</b>", text)
+        today, _ = await site_links.stats_screen(1)
+        self.assertIn("сегодня", today)
+
+    async def test_strangers_get_nothing(self):
+        cb = mock.AsyncMock()
+        cb.from_user.id = 999999
+        cb.data = "site:7"
+        await site_links.cb_site(cb)
+        cb.message.edit_text.assert_not_awaited()

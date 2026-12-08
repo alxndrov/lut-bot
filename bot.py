@@ -201,6 +201,7 @@ async def main():
         # Команда видна в меню бота
         try:
             await admin_bot.set_my_commands([
+                BotCommand(command="stats", description="📊 Статистика: сайт и переходы"),
                 BotCommand(command="orders", description="📋 Заказы в работе"),
                 BotCommand(command="sentorders", description="📦 Отправленные заказы"),
                 BotCommand(command="courseorders", description="🎓 Заказы по курсу"),
@@ -208,7 +209,6 @@ async def main():
                 BotCommand(command="gift", description="🎁 Курс в подарок"),
                 BotCommand(command="blogger", description="🎬 Бесплатный товар блогеру"),
                 BotCommand(command="offers", description="🤍 Личные предложения на курс"),
-                BotCommand(command="site", description="🌐 Переходы с сайта"),
                 BotCommand(command="nalog", description="🧾 Чеки «Мой налог» (ЮKassa)"),
                 BotCommand(command="finance", description="💳 Финансы"),
                 BotCommand(command="payments", description="🔀 Оплата: Prodamus / ЮKassa"),

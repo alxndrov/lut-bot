@@ -25,9 +25,9 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-from aiogram import Router
+from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiohttp import web
 
 import config
@@ -318,7 +318,7 @@ def site_stats(visits: list[dict], starts: dict[str, dict]) -> dict:
 
 def visits_report(stats: dict, days: int | None) -> str:
     t = stats["total"]
-    period = f"за {days} дн." if days else "за всё время"
+    period = "сегодня" if days == 1 else f"за {days} дн." if days else "за всё время"
     if not t["view"]:
         return (f"🌐 <b>Сайт malimabi.com</b> {period}\n\nСчётчик пока не прислал ни одного визита "
                 "(его включают на сайте).")
@@ -365,16 +365,55 @@ def site_report(rows: list[dict]) -> str:
     return "\n".join(lines)
 
 
-@admin_router.message(Command("site"))
+PERIODS = [(1, "Сегодня"), (7, "7 дней"), (30, "30 дней"), (None, "Всё время")]
+
+
+def _days(arg: str) -> int | None:
+    arg = (arg or "").strip().lower()
+    if arg in ("all", "всё", "все"):
+        return None
+    return int(arg) if arg.isdigit() and 0 < int(arg) <= 3650 else 7
+
+
+async def stats_screen(days: int | None) -> tuple[str, InlineKeyboardMarkup]:
+    """Статистика сайта и переходов в бота одним сообщением + кнопки периода.
+    «Сегодня» — с полуночи по Москве, остальное — последние N суток."""
+    now = datetime.now(timezone.utc)
+    if days == 1:
+        start = now.astimezone(MSK).replace(hour=0, minute=0, second=0, microsecond=0)
+    elif days:
+        start = now - timedelta(days=days)
+    since = start.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if days else ""
+    stats = site_stats(await db.site_visits(since), await db.site_visit_starts(LUT_PRODUCT_ID))
+    text = (visits_report(stats, days) + "\n\n"
+            + site_report(await db.site_funnel(lut_product_id=LUT_PRODUCT_ID))
+            + f"\n\n<i>Обновлено {now.astimezone(MSK):%d.%m в %H:%M} МСК</i>")
+    key = "all" if days is None else str(days)
+    rows = [[InlineKeyboardButton(text=("• " if d == days else "") + name,
+                                  callback_data=f"site:{'all' if d is None else d}")
+             for d, name in PERIODS],
+            [InlineKeyboardButton(text="🔄 Обновить", callback_data=f"site:{key}")]]
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@admin_router.message(Command("site", "stats"))
 async def cmd_site(message: Message, command: CommandObject | None = None):
     """/site — за 7 дней, /site 30 — за 30, /site all — за всё время."""
     if message.from_user.id not in config.ADMIN_IDS:
         return
-    arg = ((command.args if command else "") or "").strip().lower()
-    days = None if arg in ("all", "всё", "все") else (int(arg) if arg.isdigit() and int(arg) > 0 else 7)
-    since = ((datetime.now(timezone.utc) - timedelta(days=days)).strftime("%Y-%m-%d %H:%M:%S")
-             if days else "")
-    stats = site_stats(await db.site_visits(since), await db.site_visit_starts(LUT_PRODUCT_ID))
-    await message.answer(visits_report(stats, days), parse_mode="HTML")
-    await message.answer(site_report(await db.site_funnel(lut_product_id=LUT_PRODUCT_ID)),
-                         parse_mode="HTML")
+    text, kb = await stats_screen(_days(command.args if command else ""))
+    await message.answer(text, parse_mode="HTML", reply_markup=kb, disable_web_page_preview=True)
+
+
+@admin_router.callback_query(F.data.startswith("site:"))
+async def cb_site(callback: CallbackQuery):
+    if callback.from_user.id not in config.ADMIN_IDS:
+        await callback.answer()
+        return
+    text, kb = await stats_screen(_days(callback.data.split(":", 1)[1]))
+    try:
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb,
+                                         disable_web_page_preview=True)
+    except Exception as e:   # «message is not modified» — цифры не поменялись
+        logger.info(f"site: экран статистики не обновлён: {e}")
+    await callback.answer("Обновлено")
