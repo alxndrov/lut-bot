@@ -148,9 +148,9 @@ async def main():
     await _try("кнопка приложения", course.sync_menu_button(bot))
     runner = web.AppRunner(webhook_app)
     await runner.setup()
-    site = web.TCPSite(runner, "0.0.0.0", config.PRODAMUS_WEBHOOK_PORT)
+    site = web.TCPSite(runner, config.WEB_HOST, config.PRODAMUS_WEBHOOK_PORT)
     await site.start()
-    logging.info(f"Webhook-сервер запущен на порту {config.PRODAMUS_WEBHOOK_PORT}")
+    logging.info(f"Webhook-сервер запущен на {config.WEB_HOST}:{config.PRODAMUS_WEBHOOK_PORT}")
 
     # Отдельный поллинг админского бота (malimadmins) — для кнопки «Взял заказ»
     if config.WAITLIST_BOT_TOKEN:

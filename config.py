@@ -63,6 +63,9 @@ WAITLIST_CHAT_ID: int = int(os.getenv("WAITLIST_CHAT_ID", "0") or "0") or (ADMIN
 PRODAMUS_SECRET: str = os.getenv("PRODAMUS_SECRET", "")
 PRODAMUS_SHOP_URL: str = os.getenv("PRODAMUS_SHOP_URL", "")
 PRODAMUS_WEBHOOK_PORT: int = int(os.getenv("PRODAMUS_WEBHOOK_PORT", "8080"))
+# Снаружи сервер бота закрыт: запросы приходят только через Caddy (https://app.malimabi.com).
+# WEB_HOST=0.0.0.0 в .env вернёт прямой доступ к порту, если понадобится.
+WEB_HOST: str = os.getenv("WEB_HOST", "127.0.0.1")
 # Куда Prodamus должен слать webhook об оплате. Передаётся в ссылке (urlNotification),
 # поэтому не зависит от настроек кабинета Prodamus и переживает переезд сервера.
 PRODAMUS_WEBHOOK_URL: str = os.getenv("PRODAMUS_WEBHOOK_URL", "")
