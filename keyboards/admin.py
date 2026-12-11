@@ -235,6 +235,10 @@ def admin_product_keyboard(product: dict, purchase_count: int = 0) -> InlineKeyb
         [InlineKeyboardButton(text=f"{toggle_icon} {toggle_text}",
                               callback_data=f"admin:toggle:{pid}"),
          InlineKeyboardButton(text="🗑 Удалить", callback_data=f"admin:delete:{pid}")],
+        # Новый LUT по образцу старого: копия со всеми настройками, меняешь только файл.
+        # У курса опции и доступы свои — его не копируем
+        *([] if product.get("is_course") else
+          [[InlineKeyboardButton(text="📄 Дублировать", callback_data=f"admin:dup:{pid}")]]),
         [InlineKeyboardButton(text="◀️ Назад к списку", callback_data="admin:products")],
     ]
     return InlineKeyboardMarkup(inline_keyboard=buttons)

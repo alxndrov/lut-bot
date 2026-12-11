@@ -1211,6 +1211,36 @@ async def cb_toggle(callback: CallbackQuery):
         pass
 
 
+# --- Дублировать товар ---
+
+@router.callback_query(F.data.startswith("admin:dup:"))
+async def cb_duplicate(callback: CallbackQuery):
+    if not await admin_only(callback):
+        return
+    product = await db.get_product(int(callback.data.split(":")[2]))
+    if not product or product.get("is_course"):
+        await callback.answer("Этот товар не копируется.", show_alert=True)
+        return
+    new_id = await db.duplicate_product(product["id"])
+    copy = await db.get_product(new_id) if new_id else None
+    if not copy:
+        await callback.answer("Не получилось скопировать.", show_alert=True)
+        return
+    logger.info(f"Товар {product['id']} скопирован в {new_id} (admin {callback.from_user.id})")
+    file_step = ("Замени фото в «📎 Медиафайлы»" if copy.get("category") == "physical"
+                 else "Замени файл в «📎 Медиафайлы»")
+    text = ("📄 <b>Копия готова</b> и пока скрыта от покупателей.\n"
+            f"{file_step}, название в «✏️ Контент», потом включи показ.\n\n"
+            + await _product_card_text(copy, 0))
+    kb = admin_product_keyboard(copy, 0)
+    if callback.message.photo:
+        await callback.message.delete()
+        await callback.message.answer(text, parse_mode="HTML", reply_markup=kb)
+    else:
+        await callback.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await callback.answer("Скопировано")
+
+
 # --- Удалить товар ---
 
 @router.callback_query(F.data.startswith("admin:delete:"))

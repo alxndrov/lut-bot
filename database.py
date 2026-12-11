@@ -1446,6 +1446,41 @@ async def add_product(name: str, description: str, price: int) -> int:
         return cursor.lastrowid
 
 
+async def duplicate_product(product_id: int) -> Optional[int]:
+    """Копия товара со всеми настройками: описание, цена, файл, фото,
+    инструкция, видео, тексты, вопросы опроса. Копия скрыта и стоит в конце
+    каталога, к названию дописано «(копия)». Продажи, отзывы и остатки
+    не копируются: у вариантов «в наличии» остаток 0."""
+    async with aiosqlite.connect(DB_PATH) as db:
+        async with db.execute("PRAGMA table_info(products)") as cur:
+            cols = [r[1] for r in await cur.fetchall()
+                    if r[1] not in ("id", "name", "active", "sort_order", "created_at")]
+        col_sql = ", ".join(f'"{c}"' for c in cols)
+        cursor = await db.execute(
+            f"""INSERT INTO products (name, active, sort_order, {col_sql})
+                SELECT name || ' (копия)', 0,
+                       (SELECT COALESCE(MAX(sort_order), 0) + 1 FROM products), {col_sql}
+                  FROM products WHERE id = ?""", (product_id,))
+        if not cursor.rowcount:
+            return None
+        new_id = cursor.lastrowid
+
+        async with db.execute("PRAGMA table_info(product_questions)") as cur:
+            qcols = [r[1] for r in await cur.fetchall()
+                     if r[1] not in ("id", "product_id", "created_at")]
+        q_sql = ", ".join(f'"{c}"' for c in qcols)
+        await db.execute(
+            f"""INSERT INTO product_questions (product_id, {q_sql})
+                SELECT ?, {q_sql} FROM product_questions
+                 WHERE product_id = ? ORDER BY position, id""", (new_id, product_id))
+        await db.execute(
+            """INSERT INTO product_variants (product_id, position, name, stock)
+               SELECT ?, position, name, 0 FROM product_variants
+                WHERE product_id = ? ORDER BY position, id""", (new_id, product_id))
+        await db.commit()
+        return new_id
+
+
 async def set_product_file(product_id: int, file_id: str, file_name: str):
     async with aiosqlite.connect(DB_PATH) as db:
         await db.execute(
