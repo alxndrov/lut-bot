@@ -1241,6 +1241,33 @@ async def cb_duplicate(callback: CallbackQuery):
     await callback.answer("Скопировано")
 
 
+# --- Ссылка на товар: сразу в карточку, минуя каталог ---
+
+@router.callback_query(F.data.startswith("admin:link:"))
+async def cb_product_link(callback: CallbackQuery):
+    if not await admin_only(callback):
+        return
+    product = await db.get_product(int(callback.data.split(":")[2]))
+    if not product:
+        await callback.answer("Не найден.", show_alert=True)
+        return
+    from html import escape
+    from handlers.site_links import product_links
+    username = (await callback.bot.get_me()).username
+    lines = [f"🔗 <b>Ссылки на «{escape(product['name'])}»</b>", "",
+             "Человек жмёт «Старт», соглашается с документами и сразу попадает в карточку "
+             "товара с кнопкой оплаты, без каталога. Нажми на ссылку, чтобы скопировать.", ""]
+    for label, url in product_links(username, product["id"]):
+        lines += [f"{label}:", f"<code>{url}</code>", ""]
+    lines.append("Переходы и оплаты по каждой ссылке — в «📊 Статистика» админ-бота.")
+    if not product.get("active"):
+        lines += ["", "⚠️ Товар сейчас скрыт: по ссылке покупатель попадёт в каталог. "
+                      "Включи показ в карточке товара."]
+    await callback.message.answer("\n".join(lines), parse_mode="HTML",
+                                  disable_web_page_preview=True)
+    await callback.answer()
+
+
 # --- Удалить товар ---
 
 @router.callback_query(F.data.startswith("admin:delete:"))

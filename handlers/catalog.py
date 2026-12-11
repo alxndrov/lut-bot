@@ -20,32 +20,18 @@ async def cb_catalog(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
-@router.callback_query(F.data.startswith("product:"))
-async def cb_product(callback: CallbackQuery, state: FSMContext):
-    product_id = int(callback.data.split(":")[1])
-    product = await db.get_product(product_id)
+SOLD_OUT = "😔 Всё разобрали — в наличии ничего не осталось."
 
-    if not product:
-        await callback.answer("Товар не найден.", show_alert=True)
-        return
 
-    admin = callback.from_user.id in config.ADMIN_IDS
-    if not product.get("active") and not admin:
-        await callback.answer("Товар недоступен.", show_alert=True)
-        return
-
+async def product_card(product: dict, user_id: int, admin: bool):
+    """Текст и кнопки карточки товара для клиента (каталог и ссылка на товар,
+    handlers/site_links.py). (SOLD_OUT, None) — товар «из наличия» распродан."""
+    product_id = product["id"]
     category = product.get("category", "digital")
-
-    # Курс: внутри одного товара три опции — свой экран
-    if await db.get_course_options(product_id):
-        from handlers.course import send_course
-        await callback.answer()
-        await send_course(callback.message, callback.from_user.id)
-        return
 
     # Для таблицы заинтересованных: кто смотрел товар (курс пишется в course_views)
     if not admin:
-        await db.record_product_view(callback.from_user.id, product_id)
+        await db.record_product_view(user_id, product_id)
 
     # Товар «из наличия»: показываем, что осталось; распроданный — не продаём
     stock_line = ""
@@ -53,9 +39,7 @@ async def cb_product(callback: CallbackQuery, state: FSMContext):
     if db.is_stock_product(product):
         in_stock = [v for v in variants if v["stock"] > 0]
         if not in_stock and not admin:
-            await callback.answer("😔 Всё разобрали — в наличии ничего не осталось.",
-                                  show_alert=True)
-            return
+            return SOLD_OUT, None
         if in_stock:
             stock_line = (f"📦 В наличии: <b>{sum(v['stock'] for v in in_stock)} шт</b>\n"
                           + "\n".join(f"• {v['name']}" + (f" — {v['stock']} шт" if v["stock"] > 1 else "")
@@ -76,7 +60,7 @@ async def cb_product(callback: CallbackQuery, state: FSMContext):
             file_status = "🛒 Для оформления заказа выберите вариант ниже 👇"
         elif await db.get_product_questions(product_id):
             from handlers import product_widget
-            if await product_widget.enabled_for(callback.from_user.id):
+            if await product_widget.enabled_for(user_id):
                 file_status = "🛒 Соберите свой вариант ниже 👇"
             else:
                 file_status = (
@@ -136,8 +120,56 @@ async def cb_product(callback: CallbackQuery, state: FSMContext):
         f"{file_status}"
     ).rstrip() + seller
 
-    kb = product_keyboard(product, user_id=callback.from_user.id,
+    kb = product_keyboard(product, user_id=user_id,
                           effective_price=effective_price, is_admin=admin)
+    return text, kb
+
+
+async def send_product_card(message, state: FSMContext | None, product: dict,
+                            user_id: int) -> bool:
+    """Карточка новым сообщением (переход по ссылке на товар). False — распродан."""
+    admin = user_id in config.ADMIN_IDS
+    text, kb = await product_card(product, user_id, admin)
+    if kb is None:
+        await message.answer(text)
+        return False
+    if product.get("photo_id"):
+        await message.answer_photo(photo=product["photo_id"], caption=text,
+                                   parse_mode="HTML", reply_markup=kb)
+    else:
+        await message.answer(text, parse_mode="HTML", reply_markup=kb)
+    if product.get("category") == "physical" and state is not None:
+        await start_order_flow(message, state, product)
+    return True
+
+
+@router.callback_query(F.data.startswith("product:"))
+async def cb_product(callback: CallbackQuery, state: FSMContext):
+    product_id = int(callback.data.split(":")[1])
+    product = await db.get_product(product_id)
+
+    if not product:
+        await callback.answer("Товар не найден.", show_alert=True)
+        return
+
+    admin = callback.from_user.id in config.ADMIN_IDS
+    if not product.get("active") and not admin:
+        await callback.answer("Товар недоступен.", show_alert=True)
+        return
+
+    category = product.get("category", "digital")
+
+    # Курс: внутри одного товара три опции — свой экран
+    if await db.get_course_options(product_id):
+        from handlers.course import send_course
+        await callback.answer()
+        await send_course(callback.message, callback.from_user.id)
+        return
+
+    text, kb = await product_card(product, callback.from_user.id, admin)
+    if kb is None:
+        await callback.answer(text, show_alert=True)
+        return
 
     if product.get("photo_id"):
         await callback.message.delete()

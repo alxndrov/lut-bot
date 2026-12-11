@@ -5585,8 +5585,13 @@ async def mark_site_opened(user_id: int, link: str):
 
 
 def _site_paid_where(alias: str) -> str:
-    """Оплата «по этой кнопке»: лут — товар лута, остальное — любая опция курса."""
+    """Оплата «по этой кнопке»: лут — товар лута; ссылка на товар (site_p6, p6_ig) —
+    этот товар; остальное — любая опция курса. CAST('6_ig') в SQLite даёт 6."""
     return (f"(CASE WHEN {alias}.link = 'site_buy_lut' THEN p.product_id = ? "
+            f"WHEN {alias}.link GLOB 'site_p[0-9]*' "
+            f"THEN p.product_id = CAST(substr({alias}.link, 7) AS INTEGER) "
+            f"WHEN {alias}.link GLOB 'p[0-9]*' "
+            f"THEN p.product_id = CAST(substr({alias}.link, 2) AS INTEGER) "
             "ELSE p.course_option_id IS NOT NULL END)")
 
 

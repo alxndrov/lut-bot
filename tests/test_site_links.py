@@ -140,6 +140,67 @@ class SiteLinksTest(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(await site_links.open_link(message(), 5, "lm_x"))
         self.assertFalse(await site_links.open_link(message(), 5, None))
 
+    async def test_product_link_from_instagram_opens_card_and_counts(self):
+        """Миша, 11.12: ссылка на любой товар — сразу карточка, переход и оплата в статистике."""
+        msg = message(text="/start p6_ig")
+        await start.cmd_start(msg, mock.Mock())
+        self.assertIn("формальностей", msg.answer.await_args.args[0])   # сначала согласие
+        self.assertEqual((await db.get_user(5))["ref"], "p6_ig")
+
+        cb = mock.AsyncMock()
+        cb.from_user.id = 5
+        cb.message.reply_markup = start.policy_keyboard(offer_on=True, consent_on=True)
+        await start.cb_policy_accept(cb, mock.AsyncMock())
+        call = cb.message.answer.await_args
+        self.assertIn("MALIMABI LUT APPLE LOG", call.args[0])
+        self.assertIn("500 ₽", call.args[0])
+        self.assertTrue(any(b.url for b in buttons(call)))
+
+        async with aiosqlite.connect(db.DB_PATH) as c:
+            await c.execute("INSERT INTO purchases (user_id, product_id, amount) VALUES (5, 6, 500)")
+            await c.commit()
+        rows = await db.site_funnel(lut_product_id=site_links.LUT_PRODUCT_ID)
+        self.assertEqual([(r["link"], r["people"], r["opened"], r["paid"], r["amount"]) for r in rows],
+                         [("p6_ig", 1, 1, 1, 500)])
+        names = await site_links.link_names(["p6_ig", "site_p6", "p6_tg", "p99"])
+        self.assertEqual(names["p6_ig"], "MALIMABI LUT APPLE LOG · Instagram")
+        self.assertEqual(names["site_p6"], "MALIMABI LUT APPLE LOG · сайт")
+        self.assertEqual(names["p6_tg"], "MALIMABI LUT APPLE LOG · Telegram")
+        self.assertEqual(names["p99"], "товар 99 · ссылка")
+        self.assertIn("MALIMABI LUT APPLE LOG · Instagram</b>: пришли 1",
+                      site_links.site_report(rows, names))
+
+    async def test_product_link_course_hidden_and_site_visit(self):
+        await db.accept_policy(5)
+        with mock.patch("handlers.course.send_course", mock.AsyncMock()) as send:
+            self.assertTrue(await site_links.open_link(message(), 5, "site_p14"))
+        send.assert_awaited_once()                      # курс — свой экран тарифов
+        async with aiosqlite.connect(db.DB_PATH) as c:
+            await c.execute("UPDATE products SET active = 0 WHERE id = 6")
+            await c.commit()
+        with mock.patch("handlers.start.show_catalog", mock.AsyncMock()) as catalog:
+            self.assertTrue(await site_links.open_link(message(), 5, "p6_tg"))
+        catalog.assert_awaited_once()                   # скрытый товар — каталог
+        self.assertEqual(site_links.split_visit("site_p6_vab12cd34"), ("site_p6", "ab12cd34"))
+        for bad in ("p", "p6_", "pp6", "p6_IG", "promo", "p6_ig_x!"):
+            self.assertFalse(site_links.is_link(bad), bad)
+
+    async def test_admin_link_button(self):
+        from handlers import admin
+        from keyboards.admin import admin_product_keyboard
+        kb = admin_product_keyboard(await db.get_product(6))
+        self.assertIn("admin:link:6", [b.callback_data for row in kb.inline_keyboard for b in row])
+        cb = mock.AsyncMock()
+        cb.from_user.id = 1
+        cb.data = "admin:link:6"
+        cb.bot.get_me.return_value = mock.Mock(username="malimabibot")
+        with mock.patch.object(admin, "ADMIN_IDS", [1]):
+            await admin.cb_product_link(cb)
+        text = cb.message.answer.await_args.args[0]
+        for tail in ("site_p6", "p6_ig", "p6_tg"):
+            self.assertIn(f"https://t.me/malimabibot?start={tail}</code>", text)
+        self.assertNotIn("скрыт", text)
+
 
 if __name__ == "__main__":
     unittest.main()

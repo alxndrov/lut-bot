@@ -180,7 +180,7 @@ async def cb_policy_accept(callback: CallbackQuery, state: FSMContext | None = N
         await course_offer.claim(callback.message, callback.from_user.id, payload[6:])
         return
     from handlers import site_links   # кнопки с сайта — сразу к оплате
-    if await site_links.open_link(callback.message, callback.from_user.id, payload):
+    if await site_links.open_link(callback.message, callback.from_user.id, payload, state):
         return
     from handlers import blogger_order   # бесплатный заказ блогера
     if payload and payload.startswith(blogger_order.PREFIX):
@@ -228,7 +228,8 @@ async def cmd_start(message: Message, state: FSMContext):
         first_name=message.from_user.first_name or "",
         ref=ref,
     )
-    if payload and payload.startswith("site_"):   # кнопка с сайта — считаем каждое нажатие
+    from handlers.site_links import is_link
+    if is_link(payload):   # кнопка с сайта или ссылка на товар — считаем каждое нажатие
         await db.record_site_click(message.from_user.id, payload)
         if site_vid:
             await db.link_site_visit(site_vid, message.from_user.id, payload)
@@ -257,7 +258,7 @@ async def cmd_start(message: Message, state: FSMContext):
         return
 
     from handlers import site_links   # кнопки с сайта — сразу к оплате
-    if await site_links.open_link(message, message.from_user.id, payload):
+    if await site_links.open_link(message, message.from_user.id, payload, state):
         return
 
     from handlers import blogger_order   # бесплатный заказ блогера
